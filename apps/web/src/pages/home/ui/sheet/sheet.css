@@ -1,0 +1,134 @@
+.sheet {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  /* Unlike "hidden", it cannot be scrolled, so typing never moves the sheet itself. */
+  overflow: clip;
+  border: 0;
+  background: none;
+  color: var(--ink);
+
+  &[open] {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  &::backdrop {
+    background: none;
+  }
+}
+.sheet-veil {
+  position: absolute;
+  inset: 0;
+  background: rgb(29 33 41 / 0.42);
+
+  &[data-nested] {
+    background: rgb(29 33 41 / 0.2);
+  }
+  &:active:not(:disabled) {
+    opacity: 1;
+    transform: none;
+  }
+}
+.sheet-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 520px;
+  max-height: calc(100% - env(safe-area-inset-top) - 44px);
+  border-radius: 30px 30px 0 0;
+  background: #fff;
+  outline: 0;
+  will-change: transform;
+
+  /* The colour goes on below the edge, so a springing sheet never shows a gap. */
+  &::after {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    height: 100px;
+    background: #fff;
+    content: "";
+  }
+  &[data-tall] {
+    height: 100%;
+  }
+}
+.sheet-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 18px 14px;
+}
+.sheet-title {
+  flex: 1;
+  min-width: 0;
+
+  & h2 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+}
+.sheet-pinned {
+  flex: none;
+  padding: 0 18px 10px;
+}
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 18px calc(22px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+
+  & h3 {
+    margin: 20px 0 4px;
+    font-size: 16px;
+    font-weight: 650;
+  }
+  & p {
+    font-size: 15.5px;
+    line-height: 1.45;
+  }
+}
+.round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--fog);
+  color: var(--soft);
+
+  & .line-icon {
+    width: 17px;
+    height: 17px;
+  }
+}
+
+@media (min-width: 840px) {
+  .sheet[open] {
+    align-items: center;
+  }
+  .sheet-panel {
+    max-height: min(86%, 760px);
+    border-radius: 30px;
+    overflow: hidden;
+
+    &::after {
+      content: none;
+    }
+  }
+}

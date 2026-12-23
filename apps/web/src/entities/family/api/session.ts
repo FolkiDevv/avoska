@@ -1,0 +1,59 @@
+import { request, Unreachable } from "@/shared/api";
+
+export type FamilyDevice = {
+  id: string;
+  member: string;
+  label: string;
+  seenAt: number;
+  online: boolean;
+};
+
+export type ActiveSession = {
+  state: "active";
+  family: { id: string; name: string; head: string | null };
+  device: string;
+  member: string;
+  /** The name typed while joining. Later it lives in the shared list. */
+  name: string;
+  devices: FamilyDevice[];
+  requests: { id: string; name: string | null }[];
+  invite: { code: string; expiresIn: number } | null;
+};
+
+/**
+ * What the server knows about this device. `entered`: the code was right, the name comes next.
+ * `waiting`: the head has not answered yet. `none`: the server does not know the device.
+ */
+export type Session = { state: "none" | "entered" | "waiting" | "revoked" } | ActiveSession;
+
+/** `version` is the form of the shared data that the server works with. */
+export type SessionReply = Session & { version: number };
+
+const STATES = ["none", "entered", "waiting", "revoked", "active"];
+
+async function ask(method: string, path: string, body?: unknown): Promise<SessionReply> {
+  const reply = (await request(method, path, body)) as SessionReply;
+  if (!STATES.includes(reply.state)) throw new Unreachable("An answer from somebody else");
+  return reply;
+}
+
+export const sessionApi = {
+  get: () => ask("GET", "/api/session"),
+  join: (code: string) => ask("POST", "/api/join", { code }),
+  cancelJoin: () => ask("DELETE", "/api/join"),
+  invite: () => ask("POST", "/api/invite"),
+  admit: (id: string, member: string | null) => ask("POST", `/api/requests/${id}`, { member }),
+  refuse: (id: string) => ask("DELETE", `/api/requests/${id}`),
+  revokeDevice: (id: string) => ask("DELETE", `/api/devices/${id}`),
+  revokeMember: (member: string) => ask("DELETE", `/api/members/${member}`),
+  setHead: (member: string) => ask("POST", "/api/head", { member }),
+};
+
+/** `same` answers if the person is the member with this name. Returns null when it is not clear. */
+export async function introduce(name: string, same?: boolean): Promise<SessionReply | null> {
+  const reply = await request("POST", "/api/join/name", { name, same });
+  const { state } = reply as { state: string };
+  if (state === "namesake") return null;
+  if (!STATES.includes(state)) throw new Unreachable("An answer from somebody else");
+  return reply as SessionReply;
+}

@@ -1,0 +1,125 @@
+.soon {
+  margin: 4px 12px 0;
+  padding: 14px 6px 6px 10px;
+  border-radius: 24px;
+  background: var(--sun);
+
+  & .picture {
+    background: #fff;
+  }
+}
+
+.cart-row {
+  display: grid;
+  grid-template-rows: 1fr;
+
+  &[data-new] {
+    animation: row-in 0.24s ease-out;
+
+    & .picture {
+      animation: pop 0.5s ease-out;
+    }
+  }
+  &[data-leaving] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 0.24s ease 0.12s,
+      opacity 0.2s 0.1s;
+    pointer-events: none;
+  }
+}
+@keyframes row-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.1);
+  }
+}
+.cart-row-fold {
+  display: flex;
+  align-items: center;
+  min-height: 0;
+  overflow: hidden;
+}
+.cart-row-photo {
+  flex: none;
+  margin-right: 12px;
+  border-radius: 16px;
+}
+.cart-row-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 66px;
+  border-radius: 16px;
+  text-align: left;
+}
+.cart-row-text {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+}
+.cart-row-still {
+  flex: none;
+  min-height: 44px;
+  padding: 0 13px;
+  border-radius: 22px;
+  background: #fff;
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cart-row-tick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 64px;
+  margin-right: -4px;
+  border-radius: 16px;
+
+  & span {
+    display: grid;
+    place-items: center;
+    width: 29px;
+    height: 29px;
+    border: 2px solid #bcc2cc;
+    border-radius: 50%;
+    background: #fff;
+    color: #fff;
+    transition:
+      background 0.12s,
+      border-color 0.12s,
+      transform 0.16s;
+  }
+  & .line-icon {
+    width: 17px;
+    height: 17px;
+    opacity: 0;
+  }
+  &:active span,
+  [data-leaving="bought"] & span {
+    border-color: var(--leaf);
+    background: var(--leaf);
+    transform: scale(1.12);
+  }
+  &:active .line-icon,
+  [data-leaving="bought"] & .line-icon {
+    opacity: 1;
+  }
+}
+@media (hover: hover) {
+  .cart-row-tick:hover span {
+    border-color: var(--leaf);
+  }
+}

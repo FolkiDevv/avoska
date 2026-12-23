@@ -1,0 +1,34 @@
+.note {
+  margin: 0 16px 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--fog);
+  font-size: 14.5px;
+  line-height: 1.35;
+}
+.knock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 24px);
+  min-height: 52px;
+  margin: 0 12px 8px;
+  padding: 0 16px;
+  border-radius: 18px;
+  background: var(--leaf);
+  color: #fff;
+  font-size: 15.5px;
+  font-weight: 600;
+  text-align: left;
+
+  & span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  & b {
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}

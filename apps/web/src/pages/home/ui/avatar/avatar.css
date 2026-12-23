@@ -1,0 +1,24 @@
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--color);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+
+  &[data-size="small"] {
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+  }
+  &[data-size="large"] {
+    width: 76px;
+    height: 76px;
+    font-size: 32px;
+  }
+}
