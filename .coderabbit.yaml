@@ -1,6 +1,7 @@
-# As in Crown: reviews come from .github/workflows/pr-review.yml, CodeRabbit runs only when asked in a comment.
+# Reviews and approvals come from .github/workflows/pr-review.yml. CodeRabbit runs only when asked in a comment, and
+# never approves: its approval would skip the owner's review of protected files.
 reviews:
   auto_review:
     enabled: false
   auto_approvals:
-    enabled: true
+    enabled: false
