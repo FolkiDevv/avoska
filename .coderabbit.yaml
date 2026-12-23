@@ -1,0 +1,6 @@
+# As in Crown: reviews come from .github/workflows/pr-review.yml, CodeRabbit runs only when asked in a comment.
+reviews:
+  auto_review:
+    enabled: false
+  auto_approvals:
+    enabled: true

@@ -1,0 +1,3 @@
+[run]
+# Run Vite, Steiger and other tools on Bun even where Node is installed, as on GitHub's runners.
+bun = true
