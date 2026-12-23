@@ -1,0 +1,27 @@
+{
+  "name": "avoska",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun run --filter '*' dev",
+    "build": "bun run --filter '*' build",
+    "lint": "biome check --error-on-warnings",
+    "lint:fix": "biome check --write",
+    "structure": "steiger ./apps/web/src --fail-on-warnings",
+    "typecheck": "tsc && bun run --filter '*' typecheck",
+    "test": "bun test",
+    "check": "bun run --parallel --no-exit-on-error lint structure typecheck test build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@feature-sliced/steiger-plugin": "0.9.0",
+    "@types/bun": "1.5.0",
+    "steiger": "0.11.0",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,45 @@
+name: PR review
+
+# Run only trusted, pinned policy code. Never check out a pull request here.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+concurrency:
+  group: scored-review-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.actor.login == github.repository_owner &&
+      github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: pr-review
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - name: Verify regressions and approve the tested head
+        uses: FolkiDevv/tstack/review@db3f9e1a1466e9c7111bb282076734db0ba9996f
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_KEY }}
+          REVIEW_FINDINGS_TOKEN: ${{ secrets.REVIEW_FINDINGS_TOKEN }}
+          REVIEW_BASE: main
+          REVIEW_PROTECTED: >-
+            *package.json bun.lock *bunfig.toml *tsconfig*.json biome.json *.config.ts
+            *compose*.y*ml apps/server/*auth* apps/server/*invite* apps/server/*famil*
+          REVIEW_NOTES: >-
+            Write findings in Russian. Offline-first shopping list: React PWA, Bun server, Yjs sync.
+            Check that offline edits from two devices merge without lost or doubled items, that the
+            server and not only the UI enforces family rights and one-time invites, that client
+            data is treated as untrusted, and that nothing is sent to third-party services.
