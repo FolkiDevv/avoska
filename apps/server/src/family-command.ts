@@ -57,7 +57,7 @@ export function familyCommand(db: Database, publicUrl: string, args: string[]): 
       const [member] = found;
       if (!member) throw new CommandError(`Участника «${second}» в этой семье нет.`);
       if (found.length > 1) {
-        throw new CommandError(`Участников «${second}» несколько. Пусть один сменит имя.`);
+        throw new CommandError(`Имя «${second}» подходит нескольким. Пусть нужный сменит его.`);
       }
       families.setHead("admin", family.id, member);
       return `${second}: теперь глава семьи «${family.name}».`;

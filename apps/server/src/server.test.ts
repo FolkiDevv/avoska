@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { addDraft, buy, interpret, SCHEMA_VERSION, setPerson } from "@avoska/domain";
 import { INVITE_LIFETIME, JOIN_LIFETIME, MAX_WRONG_CODES } from "./families";
 import { Phone, type TestServer, testServer, until } from "./testing";
@@ -199,6 +200,48 @@ describe("rights", () => {
     expect((await eva.call("POST", "/api/head", { member })).status).toBe(404);
   });
 
+  test("a device that is turned off while it asks for something gets nothing", async () => {
+    await using server = testServer();
+    const { family, anya } = await familyWithHead(server);
+    const stolen = new Phone(server);
+    await stolen.enter(family, "Аня", true);
+    const misha = await joinByHead(server, anya, "Миша");
+    const { member } = await misha.session();
+    const body = JSON.stringify({ member });
+    // The request comes in two parts, and the head turns the device off between them.
+    const answer = Promise.withResolvers<string>();
+    const { hostname, port, host, origin } = server.url;
+    const socket = await Bun.connect({
+      hostname,
+      port: Number(port),
+      socket: { data: (_, data) => answer.resolve(String(data)) },
+    });
+    socket.write(
+      `POST /api/head HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${origin}\r\n` +
+        `Cookie: ${stolen.cookie}\r\nContent-Length: ${body.length}\r\n\r\n${body.slice(0, 5)}`,
+    );
+    await Bun.sleep(50);
+    const { device } = await stolen.session();
+    expect((await anya.call("DELETE", `/api/devices/${device}`)).status).toBe(200);
+    socket.write(body.slice(5));
+    expect(await answer.promise).toStartWith("HTTP/1.1 401");
+    socket.end();
+    expect(server.families.get(family).head).toBe(String((await anya.session())["member"]));
+
+    const probe = await stolen.call("POST", "/api/join/name", { name: "Миша" });
+    expect(probe).toEqual({ status: 404, body: { error: "not-found" } });
+  });
+
+  test("a family without devices gets a new head", async () => {
+    await using server = testServer();
+    const { family, anya } = await familyWithHead(server);
+    const { device } = await anya.session();
+    expect((await anya.call("DELETE", `/api/devices/${device}`)).status).toBe(200);
+    const misha = new Phone(server);
+    const { member } = (await misha.enter(family, "Миша")).body;
+    expect(server.families.get(family).head).toBe(String(member));
+  });
+
   test("requests of the previous head stop working", async () => {
     await using server = testServer();
     const { anya } = await familyWithHead(server);
@@ -280,6 +323,26 @@ describe("sync", () => {
     expect(await misha.connect(family)).toBe(false);
     await Bun.sleep(50);
     expect(cart(anya)).toEqual([]);
+  });
+
+  test("a flood of edits does not outgrow the limit, and the list stays readable", async () => {
+    await using server = testServer();
+    const { family, anya } = await familyWithHead(server);
+    const misha = await joinByHead(server, anya, "Миша");
+    await misha.connect(family);
+    const junk = misha.list.doc.getMap("junk");
+    // Random text, so that the socket does not press it into nothing.
+    for (let i = 0; i < 6; i++) junk.set(String(i), randomBytes(3_500_000).toString("hex"));
+    await until(() => misha.closeCode !== 0);
+    misha.disconnect();
+    anya.disconnect();
+
+    const tablet = new Phone(server);
+    await tablet.enter(family, "Планшет");
+    expect(await tablet.connect(family)).toBe(true);
+    const { size } = tablet.list.doc.getMap("junk");
+    expect(size).toBeGreaterThan(0);
+    expect(size).toBeLessThan(5);
   });
 
   test("an app of another version has to update first", async () => {

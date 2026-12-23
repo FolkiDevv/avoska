@@ -84,6 +84,16 @@ export class Families {
     return isActive(device) && this.get(device.family).head === device.member;
   }
 
+  /** Names that members gave when they joined. Unlike the shared list, nobody can change them. */
+  joinedNames(family: string): { member: string; name: string }[] {
+    return this.#db
+      .query<{ member: string; name: string }, [string]>(
+        `SELECT DISTINCT member, asked_name AS name FROM devices
+         WHERE family = ? AND member IS NOT NULL AND asked_name IS NOT NULL ORDER BY created_at, id`,
+      )
+      .all(family);
+  }
+
   // Devices
 
   /** The device that holds this key. The database keeps only the hash of the key. */
@@ -296,8 +306,12 @@ export class Families {
       if (device.invited_by) throw new Refusal("head-only");
       this.#db.query("UPDATE devices SET asked_name = ? WHERE id = ?").run(name, device.id);
       const active = this.#activate(device, member);
+      // Somebody has to manage the family, also when its head has turned off the last device.
       this.#db
-        .query("UPDATE families SET head = ? WHERE id = ? AND head IS NULL")
+        .query(
+          `UPDATE families SET head = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM devices
+           WHERE family = families.id AND member = families.head AND state = 'active')`,
+        )
         .run(active.member, active.family);
       return active;
     });
@@ -346,7 +360,7 @@ export function isActive(device: Device): device is ActiveDevice {
   return device.state === "active" && device.member !== null;
 }
 
-function isPending({ state }: Device): boolean {
+export function isPending({ state }: Device): boolean {
   return state === "entered" || state === "waiting";
 }
 

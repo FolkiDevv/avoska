@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setPerson } from "@avoska/domain";
 import { CommandError } from "./command-error";
 import { openDatabase } from "./database";
 import { familyCommand } from "./family-command";
-import { Phone, testServer } from "./testing";
+import { Phone, testServer, until } from "./testing";
 
 function run(...args: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), "avoska-"));
@@ -44,4 +45,34 @@ test("a code from the console opens the family on the running server", async () 
   await phone.call("POST", "/api/join", { code });
   const reply = await phone.call("POST", "/api/join/name", { name: "Аня" });
   expect(reply.body).toMatchObject({ state: "active", family: { name: "Дом" } });
+});
+
+test("nobody becomes the head under the name of another person", async () => {
+  await using server = testServer();
+  const { id } = server.families.create("Дом");
+  const [anya, misha, eva] = [new Phone(server), new Phone(server), new Phone(server)];
+  await anya.enter(id, "Аня");
+  await misha.enter(id, "Миша");
+  await eva.enter(id, "Ева");
+  const member = async (phone: Phone) => String((await phone.session())["member"]);
+  const [mishaId, evaId] = [await member(misha), await member(eva)];
+  await eva.connect(id);
+  setPerson(eva.list, mishaId, "Ева");
+  setPerson(eva.list, evaId, "Миша");
+  await until(() => !eva.unsent);
+  eva.disconnect();
+  await server.stop();
+
+  const db = openDatabase(server.dataDir);
+  try {
+    const head = (name: string) => () => familyCommand(db, "", ["head", "1", name]);
+    expect(head("Миша")).toThrow("подходит нескольким");
+    expect(head("")).toThrow("нет");
+    expect(head("Аня")()).toContain("теперь глава");
+  } finally {
+    db.close();
+  }
+  server.start();
+  const phone = new Phone(server);
+  expect((await phone.enter(id, "Миша", true)).body["member"]).toBe(mishaId);
 });

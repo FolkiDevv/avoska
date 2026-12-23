@@ -29,6 +29,7 @@ export class Sync {
   readonly #families: Families;
   readonly #server: Hocuspocus<Context>;
   readonly #sockets = new Map<string, Set<ServerWebSocket<Socket>>>();
+  /** Not less than the real size: every message adds to it, and a save takes it anew. */
   readonly #sizes = new Map<string, number>();
 
   constructor(db: Database, families: Families) {
@@ -42,13 +43,17 @@ export class Sync {
         const device = families.device(context.device);
         if (device?.state !== "active" || device.family !== documentName) throw new Error("denied");
       },
-      beforeHandleMessage: async ({ context, documentName, update }) => {
+      beforeHandleMessage: async ({ context, document, documentName, update }) => {
         if (families.device(context.device)?.state !== "active") {
           throw Object.assign(new Error("revoked"), { code: REVOKED, reason: "revoked" });
         }
-        if ((this.#sizes.get(documentName) ?? 0) + update.byteLength > MAX_DOCUMENT) {
-          throw new Error("The document of the family is too big");
+        let size = (this.#sizes.get(documentName) ?? 0) + update.byteLength;
+        // The sum also counts messages without edits, so before a refusal the size is taken anew.
+        if (size > MAX_DOCUMENT) {
+          size = Y.encodeStateAsUpdate(document).byteLength + update.byteLength;
         }
+        if (size > MAX_DOCUMENT) throw new Error("The document of the family is too big");
+        this.#sizes.set(documentName, size);
       },
       onLoadDocument: async ({ documentName }) => {
         const state = this.#load(documentName);
@@ -129,12 +134,18 @@ export class Sync {
     return names;
   }
 
-  /** Members with this name, however it is written. */
+  /**
+   * Members with this name, however it is written. Any member can change the names in the list, so
+   * the ones given while joining count too, and count first: nobody can pass for somebody else.
+   */
   namesakes(family: string, name: string): string[] {
     const key = normalizeName(name);
-    return [...this.names(family)]
-      .filter(([, other]) => normalizeName(other) === key)
-      .map(([member]) => member);
+    if (!key) return [];
+    const joined = this.#families.joinedNames(family).map((other) => [other.member, other.name]);
+    const found = [...joined, ...this.names(family)].filter(
+      ([, other = ""]) => normalizeName(other) === key,
+    );
+    return [...new Set(found.map(([member = ""]) => member))];
   }
 
   /** Writes everything down before the server stops. */

@@ -1,6 +1,6 @@
 import { MAX_PERSON, SCHEMA_VERSION } from "@avoska/domain";
 import type { BunRequest } from "bun";
-import { type Device, type Families, isActive, Refusal } from "./families";
+import { type Device, type Families, isActive, isPending, Refusal } from "./families";
 import type { Photos } from "./photos";
 import type { Sync } from "./sync";
 
@@ -11,7 +11,8 @@ const COOKIE_AGE = 400 * 24 * 60 * 60;
 /** What was not there a minute ago may have appeared. */
 const FRESH = { "cache-control": "no-store" };
 
-type Handler = (request: BunRequest, device: Device) => Response | Promise<Response>;
+/** Gets the whole body at once, so nothing can change between the check of the device and the work. */
+type Handler = (request: BunRequest, device: Device, sent: Uint8Array) => Response;
 
 /** What the app asks the server about: joining a family, its people and devices. */
 export function api(families: Families, sync: Sync, photos: Photos) {
@@ -19,14 +20,19 @@ export function api(families: Families, sync: Sync, photos: Photos) {
   const known =
     (handler: Handler) =>
     async (request: BunRequest): Promise<Response> => {
-      const device = deviceOf(request, families);
-      if (!device) return refused(new Refusal("no-access", 401));
-      return guard(request, () => handler(request, device));
+      if (!deviceOf(request, families)) return refused(new Refusal("no-access", 401));
+      return guard(request, async () => {
+        const sent = await request.bytes();
+        // The access may have ended while the body was on its way.
+        const device = deviceOf(request, families);
+        if (!device) throw new Refusal("no-access", 401);
+        return handler(request, device, sent);
+      });
     };
   const active = (handler: Handler) =>
-    known((request, device) => {
+    known((request, device, sent) => {
       if (!isActive(device)) throw new Refusal("no-access", 401);
-      return handler(request, device);
+      return handler(request, device, sent);
     });
   const drop = (devices: Device[]) => {
     for (const { id } of devices) sync.disconnect(id);
@@ -78,7 +84,7 @@ export function api(families: Families, sync: Sync, photos: Photos) {
     "/api/join": {
       POST: (request: BunRequest) =>
         guard(request, async () => {
-          const { code } = await body(request);
+          const { code } = parse(await request.bytes());
           if (typeof code !== "string" || !/^\d{6}$/.test(code)) {
             throw new Refusal("wrong-code", 400);
           }
@@ -100,8 +106,9 @@ export function api(families: Families, sync: Sync, photos: Photos) {
     },
 
     "/api/join/name": {
-      POST: known(async (request, device) => {
-        const { name, same } = await body(request);
+      POST: known((_, device, sent) => {
+        if (!isPending(device)) throw new Refusal("not-found", 404);
+        const { name, same } = parse(sent);
         const asked = typeof name === "string" ? name.trim().slice(0, MAX_PERSON) : "";
         if (device.invited_by) {
           families.ask(device, asked);
@@ -123,8 +130,8 @@ export function api(families: Families, sync: Sync, photos: Photos) {
     },
 
     "/api/requests/:id": {
-      POST: active(async (request, device) => {
-        const { member } = await body(request);
+      POST: active((request, device, sent) => {
+        const { member } = parse(sent);
         const id = request.params["id"] ?? "";
         families.admit(device, id, typeof member === "string" ? member : null);
         return done(device);
@@ -150,8 +157,8 @@ export function api(families: Families, sync: Sync, photos: Photos) {
     },
 
     "/api/head": {
-      POST: active(async (request, device) => {
-        const { member } = await body(request);
+      POST: active((_, device, sent) => {
+        const { member } = parse(sent);
         families.setHead(device, device.family, typeof member === "string" ? member : "");
         return done(device);
       }),
@@ -175,9 +182,9 @@ export function api(families: Families, sync: Sync, photos: Photos) {
           },
         });
       },
-      PUT: active(async (request, device) => {
+      PUT: active((request, device, sent) => {
         const { id = "", size = "" } = request.params;
-        photos.save(device.family, id, size, await request.bytes());
+        photos.save(device.family, id, size, sent);
         sync.announce(device.family, "photos");
         return Response.json({});
       }),
@@ -218,10 +225,14 @@ function refused({ reason, status }: Refusal): Response {
   return Response.json({ error: reason }, { status, headers: FRESH });
 }
 
-async function body(request: Request): Promise<Record<string, unknown>> {
-  const value: unknown = await request.json().catch(() => null);
-  if (typeof value !== "object" || value === null) throw new Refusal("wrong-request", 400);
-  return value as Record<string, unknown>;
+function parse(sent: Uint8Array): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(new TextDecoder().decode(sent));
+    if (typeof value === "object" && value !== null) return value as Record<string, unknown>;
+  } catch {
+    // The same answer as for any other nonsense.
+  }
+  throw new Refusal("wrong-request", 400);
 }
 
 function giveKey(request: BunRequest, key: string, maxAge = COOKIE_AGE) {
