@@ -136,7 +136,7 @@ export class Sync {
 
   /**
    * Members with this name, however it is written. Any member can change the names in the list, so
-   * the ones given while joining count too, and count first: nobody can pass for somebody else.
+   * the ones given while joining come first.
    */
   namesakes(family: string, name: string): string[] {
     const key = normalizeName(name);

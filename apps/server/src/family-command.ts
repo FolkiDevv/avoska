@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { MAX_PERSON, normalizeName } from "@avoska/domain";
 import { CommandError } from "./command-error";
 import { Families, type Family, type Invite } from "./families";
 import { Sync } from "./sync";
@@ -7,9 +8,11 @@ const HELP = `Команды:
   family create "Имя"        новая семья и код для её главы
   family list                все семьи
   family invite НОМЕР        код, если потеряны все устройства
-  family head НОМЕР "Имя"    новый глава семьи`;
+  family head НОМЕР "Имя"    новый глава семьи, имя при входе`;
 
 const MAX_FAMILY_NAME = 60;
+/** The beginning of a member's id. It is enough to tell the people of one family apart. */
+const SHORT_ID = 8;
 
 /** Families are managed only from the console of the container, never over the network. */
 export function familyCommand(db: Database, publicUrl: string, args: string[]): string {
@@ -41,7 +44,7 @@ export function familyCommand(db: Database, publicUrl: string, args: string[]): 
       const lines = families.all().map(({ id, number, name, head }) => {
         const devices = families.activeDevices(id);
         const members = new Set(devices.map(({ member }) => member));
-        const chief = head ? `глава ${sync.names(id).get(head) ?? "без имени"}, ` : "";
+        const chief = head ? `глава ${shown(sync.names(id).get(head))}, ` : "";
         return `${number}  ${name}: ${chief}участников ${members.size}, устройств ${devices.length}`;
       });
       return lines.join("\n") || 'Семей пока нет. Создать: family create "Дача"';
@@ -52,12 +55,28 @@ export function familyCommand(db: Database, publicUrl: string, args: string[]): 
     }
     case "head": {
       const family = byNumber(first);
-      const active = new Set(families.activeDevices(family.id).map(({ member }) => member));
-      const found = sync.namesakes(family.id, second).filter((member) => active.has(member));
+      const devices = families.activeDevices(family.id);
+      // Any member can change the names in the list, so only the ones given while joining decide.
+      const found = new Set(
+        devices
+          .filter(
+            ({ member, asked_name: name }) =>
+              member.slice(0, SHORT_ID) === second ||
+              (name && normalizeName(name) === normalizeName(second)),
+          )
+          .map(({ member }) => member),
+      );
       const [member] = found;
-      if (!member) throw new CommandError(`Участника «${second}» в этой семье нет.`);
-      if (found.length > 1) {
-        throw new CommandError(`Имя «${second}» подходит нескольким. Пусть нужный сменит его.`);
+      if (!member || found.size > 1) {
+        const names = sync.names(family.id);
+        const people = devices.map(
+          ({ member, asked_name: name, label }) =>
+            `${member.slice(0, SHORT_ID)}  ${shown(names.get(member))}, при входе: ${shown(name)}, ${label}`,
+        );
+        const hint = `Повторите с кодом: family head ${family.number} КОД\n${people.join("\n")}`;
+        throw new CommandError(
+          `Не ясно, кто «${second}». ${people.length > 0 ? hint : "В семье пока никого нет."}`,
+        );
       }
       families.setHead("admin", family.id, member);
       return `${second}: теперь глава семьи «${family.name}».`;
@@ -65,4 +84,9 @@ export function familyCommand(db: Database, publicUrl: string, args: string[]): 
     default:
       throw new CommandError(HELP);
   }
+}
+
+/** A name comes from a phone, so it must not move the cursor or paint over other lines. */
+function shown(name: string | null | undefined): string {
+  return name?.replace(/\p{C}/gu, "").slice(0, MAX_PERSON) || "без имени";
 }

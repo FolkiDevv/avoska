@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { setPerson } from "@avoska/domain";
 import { CommandError } from "./command-error";
 import { openDatabase } from "./database";
+import { Families } from "./families";
 import { familyCommand } from "./family-command";
 import { Phone, testServer, until } from "./testing";
 
@@ -33,7 +34,7 @@ test("lists families and explains mistakes", () => {
   expect(run("list")).toBe("1  Дом: участников 0, устройств 0");
   expect(run("create")).toContain("Укажите название");
   expect(run("invite", "7")).toContain("Семьи с номером 7 нет");
-  expect(run("head", "1", "Миша")).toContain("Участника «Миша» в этой семье нет");
+  expect(run("head", "1", "Миша")).toContain("В семье пока никого нет");
   expect(run("что-то")).toContain("Команды:");
 });
 
@@ -58,7 +59,7 @@ test("nobody becomes the head under the name of another person", async () => {
   const [mishaId, evaId] = [await member(misha), await member(eva)];
   await eva.connect(id);
   setPerson(eva.list, mishaId, "Ева");
-  setPerson(eva.list, evaId, "Миша");
+  setPerson(eva.list, evaId, "\u001b[2JМиша\n");
   await until(() => !eva.unsent);
   eva.disconnect();
   await server.stop();
@@ -66,9 +67,12 @@ test("nobody becomes the head under the name of another person", async () => {
   const db = openDatabase(server.dataDir);
   try {
     const head = (name: string) => () => familyCommand(db, "", ["head", "1", name]);
-    expect(head("Миша")).toThrow("подходит нескольким");
-    expect(head("")).toThrow("нет");
-    expect(head("Аня")()).toContain("теперь глава");
+    expect(head("Миша")()).toContain("теперь глава");
+    expect(new Families(db).get(id).head).toBe(mishaId);
+    for (const name of ["", "Петя"]) expect(head(name)).toThrow("Не ясно");
+    expect(head("Петя")).toThrow(`${evaId.slice(0, 8)}  [2JМиша, при входе: Ева, Компьютер`);
+    expect(head(evaId.slice(0, 8))()).toContain("теперь глава");
+    expect(new Families(db).get(id).head).toBe(evaId);
   } finally {
     db.close();
   }
