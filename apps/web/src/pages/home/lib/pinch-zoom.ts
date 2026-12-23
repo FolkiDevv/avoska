@@ -72,6 +72,12 @@ export function pinchZoom(frame: HTMLElement, picture: HTMLElement, handlers: Ha
     frame.setPointerCapture(event.pointerId);
     moved = fingers.size > 0;
     fingers.set(event.pointerId, pointOf(event));
+    if (pulled > 0) {
+      // The second finger turns pulling the photo down into zooming it.
+      place = { ...place, y: place.y + pulled };
+      pulled = 0;
+      handlers.onPull(0);
+    }
     begin();
   };
 

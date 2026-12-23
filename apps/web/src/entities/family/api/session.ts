@@ -17,7 +17,7 @@ export type ActiveSession = {
   name: string;
   devices: FamilyDevice[];
   requests: { id: string; name: string | null }[];
-  invite: { code: string; expiresIn: number } | null;
+  invite: { code: string; expiresAt: number } | null;
 };
 
 /**
@@ -32,9 +32,17 @@ export type SessionReply = Session & { version: number };
 const STATES = ["none", "entered", "waiting", "revoked", "active"];
 
 async function ask(method: string, path: string, body?: unknown): Promise<SessionReply> {
-  const reply = (await request(method, path, body)) as SessionReply;
+  return read(await request(method, path, body));
+}
+
+function read(value: unknown): SessionReply {
+  const reply = value as SessionReply;
   if (!STATES.includes(reply.state)) throw new Unreachable("An answer from somebody else");
-  return reply;
+  // The clocks of the phone and the server may differ, so the server tells only what is left.
+  const { invite } = value as { invite?: { code: string; expiresIn: number } | null };
+  if (!invite) return reply;
+  const { code, expiresIn } = invite;
+  return { ...reply, invite: { code, expiresAt: Date.now() + expiresIn } } as SessionReply;
 }
 
 export const sessionApi = {
@@ -52,8 +60,5 @@ export const sessionApi = {
 /** `same` answers if the person is the member with this name. Returns null when it is not clear. */
 export async function introduce(name: string, same?: boolean): Promise<SessionReply | null> {
   const reply = await request("POST", "/api/join/name", { name, same });
-  const { state } = reply as { state: string };
-  if (state === "namesake") return null;
-  if (!STATES.includes(state)) throw new Unreachable("An answer from somebody else");
-  return reply as SessionReply;
+  return (reply as { state: string }).state === "namesake" ? null : read(reply);
 }

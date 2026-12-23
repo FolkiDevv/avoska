@@ -14,8 +14,13 @@ const TIMEOUT = 15_000;
 /** A photo needs more time on a weak network. */
 const FILE_TIMEOUT = 60_000;
 
-export async function request(method: string, path: string, body?: unknown): Promise<unknown> {
-  const { reply, value } = await send(method, path, body).catch((error: unknown) => {
+export async function request(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const { reply, value } = await send(method, path, body, signal).catch((error: unknown) => {
     throw new Unreachable("No answer from the server", { cause: error });
   });
   if (reply.ok) return value;
@@ -23,14 +28,15 @@ export async function request(method: string, path: string, body?: unknown): Pro
   throw typeof error === "string" ? new Refused(error) : new Unreachable(`Status ${reply.status}`);
 }
 
-async function send(method: string, path: string, body: unknown) {
+async function send(method: string, path: string, body: unknown, signal?: AbortSignal) {
   const isFile = body instanceof Blob;
+  const patience = AbortSignal.timeout(isFile ? FILE_TIMEOUT : TIMEOUT);
   const reply = await fetch(path, {
     method,
     // A login page of a hotel network or of a proxy is not an answer.
     redirect: "error",
     cache: "no-store",
-    signal: AbortSignal.timeout(isFile ? FILE_TIMEOUT : TIMEOUT),
+    signal: signal ? AbortSignal.any([patience, signal]) : patience,
     ...(body !== undefined && { body: isFile ? body : JSON.stringify(body) }),
   });
   const value: unknown = await reply.json();

@@ -60,7 +60,10 @@ export class FamilyClient {
   #link: Link | undefined;
   /** Differs for every try to connect, so a late one gives way to a newer one. */
   #attempt: symbol | undefined;
+  /** Differs for every refresh, so a late answer gives way to a fresher one. */
   #question = 0;
+  /** How many actions wait for their answers. */
+  #acting = 0;
   #patience = 0;
   #poll = 0;
   #hiddenAt = 0;
@@ -95,8 +98,13 @@ export class FamilyClient {
 
   /** Asks the server about the access, people and requests. Without a network nothing changes. */
   async refresh() {
+    // An action refreshes everything itself when it is over.
+    if (this.#acting > 0) return;
+    this.#question += 1;
+    const mine = this.#question;
     try {
-      await this.#ask(sessionApi.get);
+      const reply = await sessionApi.get();
+      if (mine === this.#question) await this.#accept(reply);
     } catch (error) {
       if (!(error instanceof Unreachable)) throw error;
     }
@@ -104,28 +112,32 @@ export class FamilyClient {
 
   // Joining
 
-  join = (code: string) => this.#ask(() => sessionApi.join(code));
+  join = (code: string) => this.#act(() => sessionApi.join(code));
 
   /** Returns false when it has to be clear first if this is the member with the same name. */
   async introduce(name: string, same?: boolean): Promise<boolean> {
-    const reply = await introduce(name, same);
-    if (reply) await this.#ask(async () => reply);
-    return reply !== null;
+    let isClear = true;
+    await this.#act(async () => {
+      const reply = await introduce(name, same);
+      isClear = reply !== null;
+      return reply;
+    });
+    return isClear;
   }
 
   async cancelJoin() {
-    await this.#ask(sessionApi.cancelJoin);
+    await this.#act(sessionApi.cancelJoin);
     this.#set({ notice: undefined });
   }
 
   // Managing
 
-  invite = () => this.#ask(sessionApi.invite);
-  admit = (id: string, member: string | null) => this.#ask(() => sessionApi.admit(id, member));
-  refuse = (id: string) => this.#ask(() => sessionApi.refuse(id));
-  revokeDevice = (id: string) => this.#ask(() => sessionApi.revokeDevice(id));
-  revokeMember = (member: string) => this.#ask(() => sessionApi.revokeMember(member));
-  setHead = (member: string) => this.#ask(() => sessionApi.setHead(member));
+  invite = () => this.#act(sessionApi.invite);
+  admit = (id: string, member: string | null) => this.#act(() => sessionApi.admit(id, member));
+  refuse = (id: string) => this.#act(() => sessionApi.refuse(id));
+  revokeDevice = (id: string) => this.#act(() => sessionApi.revokeDevice(id));
+  revokeMember = (member: string) => this.#act(() => sessionApi.revokeMember(member));
+  setHead = (member: string) => this.#act(() => sessionApi.setHead(member));
 
   async leave() {
     const { session } = this.state;
@@ -141,12 +153,17 @@ export class FamilyClient {
     for (const listener of this.#listeners) listener();
   }
 
-  async #ask(question: () => Promise<SessionReply>) {
+  /** What a person does always gets its answer: a refresh on the way does not replace it. */
+  async #act(action: () => Promise<SessionReply | null>) {
     this.#question += 1;
-    const mine = this.#question;
-    const reply = await question();
-    // A later question brings a fresher answer.
-    if (mine === this.#question) await this.#accept(reply);
+    this.#acting += 1;
+    try {
+      const reply = await action();
+      if (reply) await this.#accept(reply);
+    } finally {
+      this.#acting -= 1;
+      void this.refresh();
+    }
   }
 
   async #accept({ version, ...session }: SessionReply) {
@@ -163,6 +180,8 @@ export class FamilyClient {
 
   async #enter(session: ActiveSession) {
     if (this.#copy?.family !== session.family.id) {
+      // Another tab may have moved this device to another family.
+      this.#unlink();
       const list = await this.#open(session.family.id);
       this.#set({ list, unsent: list ? this.state.unsent : 0 });
     }

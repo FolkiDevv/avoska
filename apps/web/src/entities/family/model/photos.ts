@@ -23,6 +23,7 @@ export class Photos {
   #working: Promise<void> | undefined;
   #next: FamilyList | undefined;
   #timer = 0;
+  #ending = new AbortController();
 
   subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
@@ -56,13 +57,12 @@ export class Photos {
   async erase() {
     this.#next = undefined;
     clearTimeout(this.#timer);
-    const clear = async () => {
-      this.#stored.clear();
-      await Promise.all([caches.delete(KEPT), caches.delete(UNSENT)]);
-    };
-    // An exchange that is not over yet may still put something there.
-    void this.#working?.then(clear);
-    await clear();
+    // An exchange that is not over yet must not touch the photos of the next family.
+    this.#ending.abort();
+    await this.#working;
+    this.#ending = new AbortController();
+    this.#stored.clear();
+    await Promise.all([caches.delete(KEPT), caches.delete(UNSENT)]);
   }
 
   async #work() {
@@ -75,7 +75,7 @@ export class Photos {
         const needed = neededPhotos(list);
         if (await this.#load(needed)) await this.#trim(needed);
       } catch (error) {
-        if (error instanceof Refused) return;
+        if (error instanceof Refused || this.#ending.signal.aborted) return;
         // Most likely the network is gone. The next edit or connection starts it earlier.
         this.#timer = window.setTimeout(() => this.exchange(list), TRY_AGAIN);
       }
@@ -91,7 +91,7 @@ export class Photos {
       if (!copy) continue;
       const blob = await copy.blob();
       try {
-        await request("PUT", pathname, blob);
+        await request("PUT", pathname, blob, this.#ending.signal);
       } catch (error) {
         // The server will never take this one, so there is no reason to try again.
         if (!(error instanceof Refused) || error.reason === "no-access") throw error;
@@ -117,7 +117,7 @@ export class Photos {
   }
 
   async #loadOne(cache: Cache, url: string) {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: this.#ending.signal });
     // Its author may be still sending it. A message comes when it is ready.
     if (!isPhoto(response)) return;
     await cache.put(url, response);

@@ -49,10 +49,12 @@ export function JoinPage({ client, state: { session, notice } }: Props) {
           <button
             type="button"
             className="secondary wide"
+            disabled={busy}
             onClick={() => void run(() => client.cancelJoin())}
           >
             Отменить
           </button>
+          <Problem text={error} />
         </Waiting>
       );
     case "entered":

@@ -1,4 +1,5 @@
 import {
+  addAgain,
   addDraft,
   type CartItem,
   type Draft,
@@ -46,8 +47,8 @@ export function AddSheet({ text: given = "" }: { text?: string }) {
     field.current?.focus();
   };
   const addProduct = (product: string) => {
-    const known = interpret(list, titleOf(list, product));
-    if (known) add(addDraft(list, known, author()));
+    addAgain(list, product, author());
+    add(list.canonical(product));
   };
 
   return (
@@ -106,7 +107,8 @@ export function AddSheet({ text: given = "" }: { text?: string }) {
                 }}
                 onKind={(kind) => {
                   const next = switchKind(list, product, kind, author());
-                  setAdded(added.map((other) => (other === product ? next : other)));
+                  // The other brand may already be among the added ones.
+                  setAdded([...new Set(added.map((other) => (other === product ? next : other)))]);
                   setOpened(next);
                 }}
                 onDone={() => field.current?.focus()}

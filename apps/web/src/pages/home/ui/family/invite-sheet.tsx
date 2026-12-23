@@ -16,15 +16,21 @@ export function InviteSheet() {
   const { close } = useSheet();
   const online = useSyncExternalStore(client.subscribe, () => client.state.online);
   const [asked, setAsked] = useState(false);
-  const { invite } = session;
+  const [isBusy, setBusy] = useState(false);
+  const [openedAt] = useState(Date.now);
+  // A code that ran out before is of no use, one that runs out here says so.
+  const invite = session.invite && session.invite.expiresAt > openedAt ? session.invite : null;
   // A person who has typed the name can be answered. The one who is still typing can wait.
   const request = session.requests.find(({ name }) => name !== null) ?? session.requests[0];
 
   const run = async (work: () => Promise<void>) => {
+    setBusy(true);
     try {
       await work();
     } catch (error) {
       screens.notify(explain(error));
+    } finally {
+      setBusy(false);
     }
   };
   const isNeeded = online && !invite && !request && !asked;
@@ -47,6 +53,7 @@ export function InviteSheet() {
       <Sheet label="Впустить?">
         <Admission
           request={{ ...request, name: request.name }}
+          isBusy={isBusy}
           onAdmit={(member, name) =>
             void run(async () => {
               await client.admit(request.id, member);
@@ -65,7 +72,12 @@ export function InviteSheet() {
     );
   }
   const newCode = (
-    <button type="button" className="secondary wide" onClick={() => void run(client.invite)}>
+    <button
+      type="button"
+      className="secondary wide"
+      disabled={isBusy}
+      onClick={() => void run(client.invite)}
+    >
       Новый код
     </button>
   );
@@ -86,14 +98,13 @@ export function InviteSheet() {
 
 function Code({
   code,
-  expiresIn,
+  expiresAt,
   expired,
 }: {
   code: string;
-  expiresIn: number;
+  expiresAt: number;
   expired: ReactNode;
 }) {
-  const [expiresAt] = useState(() => Date.now() + expiresIn);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -130,10 +141,12 @@ function Code({
 
 function Admission({
   request: { name },
+  isBusy,
   onAdmit,
   onRefuse,
 }: {
   request: Request & { name: string };
+  isBusy: boolean;
   onAdmit: (member: string | null, name: string) => void;
   onRefuse: () => void;
 }) {
@@ -160,20 +173,31 @@ function Admission({
           <button
             type="button"
             className="primary wide"
+            disabled={isBusy}
             onClick={() => onAdmit(twin, personName(list, twin))}
           >
             Второе устройство, впустить
           </button>
-          <button type="button" className="secondary wide" onClick={() => onAdmit(null, name)}>
+          <button
+            type="button"
+            className="secondary wide"
+            disabled={isBusy}
+            onClick={() => onAdmit(null, name)}
+          >
             Другой человек, впустить
           </button>
         </>
       ) : (
-        <button type="button" className="primary wide" onClick={() => onAdmit(null, name)}>
+        <button
+          type="button"
+          className="primary wide"
+          disabled={isBusy}
+          onClick={() => onAdmit(null, name)}
+        >
           Впустить
         </button>
       )}
-      <button type="button" className="secondary danger wide" onClick={onRefuse}>
+      <button type="button" className="secondary danger wide" disabled={isBusy} onClick={onRefuse}>
         Не впускать
       </button>
     </div>

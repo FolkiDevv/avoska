@@ -1,6 +1,7 @@
 /** An installed app may stay open for weeks, so it looks for a new version by itself. */
 const CHECK_EVERY = 60 * 60_000;
 
+let registering: Promise<ServiceWorkerRegistration> | undefined;
 let registration: ServiceWorkerRegistration | undefined;
 let checkedAt = 0;
 
@@ -16,7 +17,8 @@ export async function keepUpdated() {
     if (document.hidden) applyQuietly();
     else void check();
   });
-  registration = await navigator.serviceWorker.register("/sw.js");
+  registering = navigator.serviceWorker.register("/sw.js");
+  registration = await registering;
   checkedAt = Date.now();
 }
 
@@ -34,9 +36,11 @@ function applyQuietly() {
 
 /** The server does not take data of this version any more, so the new one cannot wait. */
 export async function updateNow() {
-  if (!registration) return;
-  await registration.update().catch(() => {});
-  const { installing, waiting } = registration;
+  // The server may answer before the browser has found the worker.
+  const found = await registering;
+  if (!found) return;
+  await found.update().catch(() => {});
+  const { installing, waiting } = found;
   waiting?.postMessage("activate");
   installing?.addEventListener("statechange", () => {
     if (installing.state === "installed") installing.postMessage("activate");
