@@ -29,8 +29,10 @@ export function nameKey(name: string): string {
 
 /** Separates the product from its brand or kind. `known` are names the family already uses. */
 export function splitName(text: string, known: Iterable<string> = []): ProductName {
-  const words = text.trim().split(/\s+/);
-  const typed = normalizeName(text);
+  // A comma may come without a space, but "3,2%" stays whole.
+  const spaced = text.trim().replace(/,(?=[^\s\d])/g, ", ");
+  const words = spaced.split(/\s+/);
+  const typed = normalizeName(spaced);
   let base = "";
   for (const name of [...COMMON, ...Array.from(known, normalizeName)]) {
     const starts = typed === name || typed.startsWith(`${name} `) || typed.startsWith(`${name},`);

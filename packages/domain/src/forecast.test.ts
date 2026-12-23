@@ -67,6 +67,10 @@ test("purchases of one day count as one, grams and kilograms add up", () => {
   expect(forecast(history, [], day(15))).toMatchObject({ state: "ready", count: 4, lasts: 5 });
 });
 
+test("a purchase without a quantity is left out", () => {
+  expect(forecast(every(4, 5, 0), [], day(20))).toEqual({ state: "few", count: 0 });
+});
+
 test("intervals in another unit are left out", () => {
   const history = [...every(4, 4), ...[16, 20].map((n) => bought(n, 1, { unit: "pc" }))];
   expect(forecast(history, [], day(20))).toMatchObject({ state: "irregular" });

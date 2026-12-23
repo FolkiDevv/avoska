@@ -13,6 +13,12 @@ test.each([
   expect(parseEntry(text)).toEqual(entry);
 });
 
+test("pasted text does not hang the app", () => {
+  const start = performance.now();
+  parseEntry(`a${",".repeat(100_000)}x`);
+  expect(performance.now() - start).toBeLessThan(100);
+});
+
 test.each(["7 Days круассан", "Кофе 3 в 1", "Молоко 3,2%", "соль 0", "рис 100000", "12"])(
   "%s stays a name",
   (text) => {

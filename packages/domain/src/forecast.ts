@@ -1,5 +1,5 @@
 import { DAY, daysBetween, startOfDay } from "./calendar";
-import { type Quantity, toBase } from "./quantity";
+import { isQty, type Quantity, toBase } from "./quantity";
 
 /** The part of a purchase that the forecast learns from. */
 export type PastPurchase = Quantity & {
@@ -49,8 +49,8 @@ export function forecast(
   for (const [i, bought] of days.entries()) {
     const next = days[i + 1];
     if (!next || bought.unit !== last.unit) continue;
-    const answered = snoozes.some((at) => at > bought.at && at <= next.at);
-    if (next.suggested && !answered) continue;
+    const answered = () => snoozes.some((at) => at > bought.at && at <= next.at);
+    if (next.suggested && !answered()) continue;
     const interval = (next.neededAt - bought.at) / DAY;
     if (interval >= 0.5) lasted.push(interval / bought.qty);
   }
@@ -82,7 +82,8 @@ export function forecast(
 /** Joins purchases of one day: two packs bought by two people last as long as one bigger pack. */
 function joinDays(purchases: readonly PastPurchase[]): PastPurchase[] {
   const days: PastPurchase[] = [];
-  for (const purchase of [...purchases].sort((a, b) => a.at - b.at)) {
+  const valid = purchases.filter(({ qty }) => isQty(qty));
+  for (const purchase of valid.sort((a, b) => a.at - b.at)) {
     const bought = { ...purchase, ...toBase(purchase) };
     const day = days.at(-1);
     if (day && day.unit === bought.unit && startOfDay(day.at) === startOfDay(bought.at)) {

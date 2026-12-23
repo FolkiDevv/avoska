@@ -15,6 +15,8 @@ test("steps fit the unit", () => {
 test("a quantity never reaches zero", () => {
   expect(decrease(q(1, "pc"))).toEqual(q(1, "pc"));
   expect(decrease(q(0.5, "kg"))).toEqual(q(0.5, "kg"));
+  expect(convert(q(0.4, "g"), "kg")).toEqual(q(0.001, "kg"));
+  expect(decrease(q(0.5004, "kg"))).toEqual(q(0.001, "kg"));
 });
 
 test("changing the unit keeps a comparable amount", () => {

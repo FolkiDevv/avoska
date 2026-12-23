@@ -57,6 +57,7 @@ export function toBase({ qty, unit }: Quantity): Quantity {
   return small ? { qty: qty / 1000, unit: small.base } : { qty, unit };
 }
 
+/** Keeps grams of a kilogram. A tiny quantity stays above zero. */
 function round(qty: number): number {
-  return Math.round(qty * 1000) / 1000;
+  return Math.max(1, Math.round(qty * 1000)) / 1000;
 }

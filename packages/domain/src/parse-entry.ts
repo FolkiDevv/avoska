@@ -19,9 +19,12 @@ const AT_START = new RegExp(String.raw`^(${NUMBER})\s*(${UNIT})\.?\s+(\S.*)$`, "
 /** "Кофе 3 в 1" ends with a number that is not a quantity. */
 const PART_OF_NAME = /\d\s+в$/i;
 
+/** Longer text is pasted by mistake. The patterns above also need short input to stay fast. */
+const MAX_ENTRY = 120;
+
 /** Splits what a person typed: "молоко 2 л" is a name, a quantity and a unit. */
 export function parseEntry(text: string): Entry {
-  const typed = text.trim().replace(/\s+/g, " ");
+  const typed = text.trim().slice(0, MAX_ENTRY).trimEnd().replace(/\s+/g, " ");
   const end = AT_END.exec(typed);
   if (end?.[1] && end[2] && !PART_OF_NAME.test(end[1])) {
     return entry(end[1], end[2], end[3]) ?? { name: typed };

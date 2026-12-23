@@ -8,7 +8,7 @@ export type Recognized = { icon?: string; department?: string };
  * so special cases stand above general ones: "томатная паста" is not a tomato.
  */
 const RULES = `
-baby_bottle|kids|подгуз памперс смесь
+baby_bottle|kids|подгуз памперс детск
 teddy_bear|kids|игруш
 cat_face|pets|кош наполнит
 dog_face|pets|собак собач
@@ -18,7 +18,7 @@ soap|home|мыло стирал порошок
 roll_of_paper|home|туалет салфет полотен бумаг
 lotion_bottle|home|шампун гель кондиц крем лосьон средство
 sponge|home|губк
-wastebasket|home|мусор пакет
+wastebasket|home|мусор пакеты
 battery|home|батарей
 bubbles|home|моющ чистящ отбелив
 broom|home|швабр веник
@@ -132,9 +132,14 @@ wrapped_gift|other|подар`
   });
 
 const FROZEN = "заморож";
-const seen = new Map<string, Recognized>();
 
-function lookUp(text: string): Recognized {
+type Found = Recognized & { frozen?: boolean };
+
+/** Screens ask about the same names again and again. Typing adds new ones, so the size is limited. */
+const seen = new Map<string, Found>();
+const MAX_SEEN = 2000;
+
+function lookUp(text: string): Found {
   const key = normalizeName(text);
   const known = seen.get(key);
   if (known) return known;
@@ -142,10 +147,12 @@ function lookUp(text: string): Recognized {
   const rule = RULES.find(({ stems }) =>
     stems.some((stem) => words.some((word) => word.startsWith(stem))),
   );
-  const found: Recognized = {};
+  const found: Found = {};
   if (rule?.icon) found.icon = rule.icon;
-  if (words.some((word) => word.startsWith(FROZEN))) found.department = "ice";
-  else if (rule) found.department = rule.department;
+  const frozen = words.some((word) => word.startsWith(FROZEN));
+  if (frozen) found.frozen = true;
+  if (frozen || rule) found.department = frozen ? "ice" : (rule?.department ?? "");
+  if (seen.size >= MAX_SEEN) seen.clear();
   seen.set(key, found);
   return found;
 }
@@ -153,10 +160,10 @@ function lookUp(text: string): Recognized {
 /** Guesses the icon and the department. The name decides, the brand or kind only helps. */
 export function recognize(name: string, kind = ""): Recognized {
   const byName = lookUp(name);
-  if (!kind) return byName;
-  const byAll = lookUp(`${name} ${kind}`);
+  const byAll = kind ? lookUp(`${name} ${kind}`) : byName;
   const icon = byName.icon ?? byAll.icon;
-  const department = byAll.department === "ice" ? "ice" : (byName.department ?? byAll.department);
+  // "Клубника замороженная" lies in the freezer, "сыр для пиццы" does not.
+  const department = byAll.frozen ? "ice" : (byName.department ?? byAll.department);
   return { ...(icon && { icon }), ...(department && { department }) };
 }
 
@@ -176,16 +183,15 @@ const BY_ICON: Partial<Record<Unit, string[]>> = {
   ],
   pack: ["bacon", "hot_dog"],
 };
-const BY_DEPARTMENT: Record<string, Unit> = {
-  ...{ veg: "kg", meat: "kg", fish: "kg" },
-  ...{ milk: "pack", dry: "pack", drink: "pack", home: "pack", ice: "pack" },
-  ...{ kids: "pack", pets: "pack" },
-};
+const BY_DEPARTMENT = new Map<string, Unit>([
+  ...["veg", "meat", "fish"].map((id) => [id, "kg"] as const),
+  ...["milk", "dry", "drink", "home", "ice", "kids", "pets"].map((id) => [id, "pack"] as const),
+]);
 
 /** The usual quantity of a product nobody has bought yet: kefir comes in litres, eggs in tens. */
 export function usualQuantity({ icon, department }: Recognized): { qty: number; unit: Unit } {
   for (const unit of ["l", "pc", "pack"] as const) {
     if (icon && BY_ICON[unit]?.includes(icon)) return { qty: icon === "egg" ? 10 : 1, unit };
   }
-  return { qty: 1, unit: BY_DEPARTMENT[department ?? ""] ?? "pc" };
+  return { qty: 1, unit: BY_DEPARTMENT.get(department ?? "") ?? "pc" };
 }

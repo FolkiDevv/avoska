@@ -21,6 +21,8 @@ test.each([
   ["Чёрный хлеб", "bread"],
   ["Мёд", "dry"],
   ["Рис", "dry"],
+  ["Пакеты для мусора", "home"],
+  ["Пакетированный чай", "drink"],
 ])("%s is in %s", (name, department) => {
   expect(recognize(name).department).toBe(department);
 });
@@ -32,6 +34,7 @@ test("an unknown product gets no guess", () => {
 
 test("the brand does not change what the product is", () => {
   expect(recognize("Кофе", "с молоком")).toEqual({ icon: "hot_beverage", department: "drink" });
+  expect(recognize("Сыр", "для пиццы").department).toBe("milk");
   expect(recognize("Клубника", "замороженная")).toEqual({ icon: "strawberry", department: "ice" });
   expect(recognize("Neskafe", "кофе")).toEqual({ icon: "hot_beverage", department: "drink" });
 });
