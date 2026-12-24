@@ -22,20 +22,17 @@ async function familyWithHead(server: TestServer) {
   return { family, anya };
 }
 
-/** The usual way in: a code from the head, a name, and "Впустить". */
+/** The usual way in: a code from the head and a name. */
 async function joinByHead(server: TestServer, head: Phone, name: string) {
   const code = await codeOf(head);
   const phone = new Phone(server);
   await phone.call("POST", "/api/join", { code });
   await phone.call("POST", "/api/join/name", { name });
-  const { requests } = await head.session();
-  const [request] = requests as { id: string }[];
-  await head.call("POST", `/api/requests/${request?.id}`, { member: null });
   return phone;
 }
 
-async function codeOf(head: Phone): Promise<string> {
-  const { body } = await head.call("POST", "/api/invite");
+async function codeOf(head: Phone, path = "/api/invite"): Promise<string> {
+  const { body } = await head.call("POST", path);
   return (body["invite"] as { code: string }).code;
 }
 
@@ -67,24 +64,54 @@ test("serves the app, the health check and nothing else", async () => {
 });
 
 describe("joining", () => {
-  test("a code from the head asks the head, and tells the new phone nothing before that", async () => {
+  test("a code from the head lets in after a name, and tells the new phone nothing before", async () => {
     await using server = testServer();
     const { family, anya } = await familyWithHead(server);
     const code = await codeOf(anya);
     const misha = new Phone(server);
     expect((await misha.call("POST", "/api/join", { code })).body).toEqual({ state: "entered" });
-    const asked = await misha.call("POST", "/api/join/name", { name: " Миша " });
-    expect(asked.body).toEqual({ state: "waiting" });
     expect(await misha.connect(family)).toBe(false);
     expect(misha.list.people().size).toBe(0);
+    expect((await anya.session())["requests"]).toEqual([{ id: expect.any(String), name: null }]);
 
-    const { requests } = await anya.session();
-    expect(requests).toEqual([{ id: expect.any(String), name: "Миша" }]);
-    const [request] = requests as { id: string }[];
-    await anya.call("POST", `/api/requests/${request?.id}`, { member: null });
-    expect(await misha.session()).toMatchObject({ state: "active", name: "Миша", requests: [] });
+    const { body } = await misha.call("POST", "/api/join/name", { name: " Миша " });
+    expect(body).toMatchObject({ state: "active", name: "Миша", requests: [], invite: null });
+    expect((await anya.session())["requests"]).toEqual([]);
     expect(await misha.connect(family)).toBe(true);
     expect([...misha.list.people().values()]).toEqual(["Аня"]);
+  });
+
+  test("a code for others lets in as a known member, but never as the head", async () => {
+    await using server = testServer();
+    const { family, anya } = await familyWithHead(server);
+    const misha = await joinByHead(server, anya, "Миша");
+    const { member: mishaId } = await misha.session();
+    const laptop = await joinByHead(server, anya, "миша");
+    expect(await laptop.session()).toEqual({ state: "entered" });
+    const known = await laptop.call("POST", "/api/join/name", { name: "миша", same: true });
+    expect(known.body).toMatchObject({ state: "active", member: mishaId });
+
+    const { member: anyaId } = await anya.session();
+    const guest = await joinByHead(server, anya, "Аня");
+    const asHead = await guest.call("POST", "/api/join/name", { name: "Аня", same: true });
+    expect(asHead).toEqual({ status: 403, body: { error: "head-name" } });
+    expect(await guest.session()).toEqual({ state: "entered" });
+    const other = await guest.call("POST", "/api/join/name", { name: "Аня", same: false });
+    expect(other.body["member"]).not.toBe(anyaId);
+    expect(server.families.get(family).head).toBe(String(anyaId));
+  });
+
+  test("the head adds an own device with a code for it", async () => {
+    await using server = testServer();
+    const { family, anya } = await familyWithHead(server);
+    const { member } = await anya.session();
+    const code = await codeOf(anya, "/api/invite/own");
+    expect((await anya.session())["invite"]).toMatchObject({ code, own: true });
+    const tablet = new Phone(server);
+    const { body } = await tablet.call("POST", "/api/join", { code });
+    expect(body).toMatchObject({ state: "active", member, name: "Аня" });
+    expect(await tablet.connect(family)).toBe(true);
+    expect((await tablet.call("POST", "/api/invite")).status).toBe(200);
   });
 
   test("a code works once, for ten minutes, and only the last one", async () => {
@@ -125,6 +152,13 @@ describe("joining", () => {
     server.families.invite("admin", family);
     expect((await phone.call("POST", "/api/join/name", { name: "Ева" })).status).toBe(401);
 
+    // The head, too, gives a new code when somebody else has entered the previous one.
+    const anya = new Phone(server);
+    await anya.enter(family, "Аня");
+    await phone.call("POST", "/api/join", { code: await codeOf(anya) });
+    await codeOf(anya);
+    expect((await phone.call("POST", "/api/join/name", { name: "Ева" })).status).toBe(401);
+
     await phone.call("POST", "/api/join", { code: server.families.invite("admin", family).code });
     later(JOIN_LIFETIME);
     expect((await phone.call("POST", "/api/join/name", { name: "Ева" })).status).toBe(401);
@@ -144,26 +178,10 @@ describe("joining", () => {
     const other = new Phone(server);
     expect((await other.enter(family, "Аня", false)).body["member"]).not.toBe(member);
   });
-
-  test("a refused phone gets nothing, a cancelled request disappears", async () => {
-    await using server = testServer();
-    const { anya } = await familyWithHead(server);
-    for (const by of ["head", "phone"]) {
-      const phone = new Phone(server);
-      await phone.call("POST", "/api/join", { code: await codeOf(anya) });
-      await phone.call("POST", "/api/join/name", { name: "Ева" });
-      const { requests } = await anya.session();
-      const [request] = requests as { id: string }[];
-      if (by === "head") await anya.call("DELETE", `/api/requests/${request?.id}`);
-      else await phone.call("DELETE", "/api/join");
-      expect(await phone.session()).toEqual({ state: "none" });
-      expect((await anya.session())["requests"]).toEqual([]);
-    }
-  });
 });
 
 describe("rights", () => {
-  test("only the head invites, admits, excludes and hands the role over", async () => {
+  test("only the head invites, excludes and hands the role over", async () => {
     await using server = testServer();
     const { anya } = await familyWithHead(server);
     const misha = await joinByHead(server, anya, "Миша");
@@ -171,6 +189,7 @@ describe("rights", () => {
     const { member: mishaId } = await misha.session();
     for (const [method, path, body] of [
       ["POST", "/api/invite", {}],
+      ["POST", "/api/invite/own", {}],
       ["DELETE", `/api/members/${anyaId}`, undefined],
       ["DELETE", `/api/devices/${device}`, undefined],
       ["POST", "/api/head", { member: mishaId }],
@@ -178,14 +197,6 @@ describe("rights", () => {
       const reply = await misha.call(method, path, body);
       expect(reply).toEqual({ status: 403, body: { error: "head-only" } });
     }
-    const code = await codeOf(anya);
-    const eva = new Phone(server);
-    await eva.call("POST", "/api/join", { code });
-    await eva.call("POST", "/api/join/name", { name: "Ева" });
-    const { requests } = await anya.session();
-    const [request] = requests as { id: string }[];
-    expect((await misha.call("POST", `/api/requests/${request?.id}`, {})).status).toBe(403);
-    expect((await eva.call("POST", `/api/requests/${request?.id}`, {})).status).toBe(401);
   });
 
   test("a stranger does not reach another family", async () => {
@@ -243,7 +254,7 @@ describe("rights", () => {
     expect(server.families.get(family).head).toBe(String(member));
   });
 
-  test("requests of the previous head stop working", async () => {
+  test("invitations of the previous head stop working", async () => {
     await using server = testServer();
     const { anya } = await familyWithHead(server);
     const misha = await joinByHead(server, anya, "Миша");
@@ -256,7 +267,10 @@ describe("rights", () => {
     expect((await anya.call("POST", "/api/head", { member })).status).toBe(200);
     expect(await eva.session()).toEqual({ state: "none" });
     expect((await anya.call("POST", "/api/invite")).status).toBe(403);
-    expect((await misha.call("POST", "/api/invite")).status).toBe(200);
+    const own = await codeOf(misha, "/api/invite/own");
+    const { member: anyaId } = await anya.session();
+    expect((await misha.call("POST", "/api/head", { member: anyaId })).status).toBe(200);
+    expect((await eva.call("POST", "/api/join", { code: own })).status).toBe(400);
   });
 
   test("another site cannot act for a person", async () => {

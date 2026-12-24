@@ -33,6 +33,15 @@ export function FamilySheet() {
           >
             Пригласить
           </button>
+          <button
+            type="button"
+            className="way"
+            onClick={() => screens.open({ type: "invite", own: true })}
+          >
+            <span>Подключить своё устройство</span>
+            <small />
+            <LineIcon name="next" />
+          </button>
           {members.length > 1 && (
             <button type="button" className="way" onClick={() => screens.open({ type: "head" })}>
               <span>Передать роль главы</span>

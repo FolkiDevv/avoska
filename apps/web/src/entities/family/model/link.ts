@@ -6,7 +6,7 @@ type Events = {
   /** Both sides have everything now. */
   onSynced: () => void;
   onLost: () => void;
-  /** People, devices or requests have changed. */
+  /** People, devices or the invitation have changed. */
   onSession: () => void;
   /** Somebody has sent a photo. */
   onPhotos: () => void;

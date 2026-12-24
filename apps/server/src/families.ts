@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 export type Device = {
   id: string;
   family: string;
-  state: "entered" | "waiting" | "active" | "revoked";
+  state: "entered" | "active" | "revoked";
   label: string;
   member: string | null;
   asked_name: string | null;
@@ -12,7 +12,8 @@ export type Device = {
 };
 export type ActiveDevice = Device & { state: "active"; member: string };
 export type Family = { id: string; number: number; name: string; head: string | null };
-export type Invite = { code: string; expires_at: number };
+/** With `own` the code is for one more device of the head who shows it. */
+export type Invite = { code: string; expires_at: number; own: 0 | 1 };
 
 /** An expected refusal. The app shows its own text for every reason. */
 export class Refusal extends Error {
@@ -116,13 +117,13 @@ export class Families {
       .all(family);
   }
 
-  /** Devices that entered a code of the head and wait for an answer. */
+  /** Devices that entered a code of the head and have not given a name yet. */
   requests(family: string): Device[] {
     this.#dropAbandoned();
     return this.#db
       .query<Device, [string]>(
         `SELECT ${DEVICE} FROM devices WHERE family = ? AND invited_by IS NOT NULL
-         AND state IN ('entered', 'waiting') ORDER BY created_at, id`,
+         AND state = 'entered' ORDER BY created_at, id`,
       )
       .all(family);
   }
@@ -190,7 +191,7 @@ export class Families {
     }
   }
 
-  /** Cancels codes and unanswered requests that came from the matching devices. */
+  /** Cancels codes of the matching devices and the unfinished joining with them. */
   #withdrawInvites(family: string, matches: (creator: Device | null) => boolean) {
     const invite = this.#db
       .query<{ created_by: string | null }, [string]>(
@@ -209,29 +210,27 @@ export class Families {
 
   // Invitations
 
-  /** A new code of a family replaces the previous one. */
-  invite(by: Device | "admin", family: string): Invite {
+  /**
+   * A new code of a family replaces the previous one, which may have got into the wrong hands. So
+   * a device that has entered the previous one and has not given a name yet starts over.
+   */
+  invite(by: Device | "admin", family: string, own: 0 | 1 = 0): Invite {
     return this.#change(() => {
       if (by !== "admin" && !(by.family === family && this.isHead(by))) {
         throw new Refusal("head-only");
       }
       const now = Date.now();
       this.#db.query("DELETE FROM invites WHERE family = ? OR expires_at <= ?").run(family, now);
-      // The admin gives a new code when the previous one got into the wrong hands or was lost.
-      if (by === "admin") {
-        this.#db
-          .query(
-            "DELETE FROM devices WHERE family = ? AND state = 'entered' AND invited_by IS NULL",
-          )
-          .run(family);
-      }
+      this.#db.query("DELETE FROM devices WHERE family = ? AND state = 'entered'").run(family);
       const taken = this.#db.query("SELECT 1 FROM invites WHERE code = ?");
       let code = randomCode();
       while (taken.get(code)) code = randomCode();
-      const invite = { code, expires_at: now + INVITE_LIFETIME };
+      const invite = { code, expires_at: now + INVITE_LIFETIME, own };
       this.#db
-        .query("INSERT INTO invites (code, family, created_by, expires_at) VALUES (?, ?, ?, ?)")
-        .run(code, family, by === "admin" ? null : by.id, invite.expires_at);
+        .query(
+          "INSERT INTO invites (code, family, created_by, expires_at, own) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run(code, family, by === "admin" ? null : by.id, invite.expires_at, own);
       return invite;
     });
   }
@@ -239,30 +238,37 @@ export class Families {
   currentInvite(by: Device): Invite | null {
     return this.#db
       .query<Invite, [string, number]>(
-        "SELECT code, expires_at FROM invites WHERE created_by = ? AND expires_at > ?",
+        "SELECT code, expires_at, own FROM invites WHERE created_by = ? AND expires_at > ?",
       )
       .get(by.id, Date.now());
   }
 
-  /** Spends a code and gives the new device its own long key. */
+  /**
+   * Spends a code and gives the new device its own long key. One more device of the head is in at
+   * once, the others give a name first.
+   */
   enter(code: string, label: string): string {
     const now = Date.now();
     this.#wrongCodes = this.#wrongCodes.filter((at) => now - at < INVITE_LIFETIME);
     if (this.#wrongCodes.length >= MAX_WRONG_CODES) throw new Refusal("too-many-tries", 429);
     const key = this.#change(() => {
       const invite = this.#db
-        .query<{ family: string; created_by: string | null }, [string, number]>(
-          "DELETE FROM invites WHERE code = ? AND expires_at > ? RETURNING family, created_by",
+        .query<{ family: string; created_by: string | null; own: 0 | 1 }, [string, number]>(
+          "DELETE FROM invites WHERE code = ? AND expires_at > ? RETURNING family, created_by, own",
         )
         .get(code, now);
       if (!invite) return null;
+      const { family, created_by, own } = invite;
       const secret = randomKey();
+      const id = crypto.randomUUID();
       this.#db
         .query(
           `INSERT INTO devices (id, family, key_hash, state, label, invited_by, created_at, seen_at)
            VALUES (?, ?, ?, 'entered', ?, ?, ?, ?)`,
         )
-        .run(crypto.randomUUID(), invite.family, hash(secret), label, invite.created_by, now, now);
+        .run(id, family, hash(secret), label, created_by, now, now);
+      const head = own && created_by ? this.device(created_by) : null;
+      if (head) this.#activate(id, head.member, head.asked_name);
       return secret;
     });
     if (key) return key;
@@ -273,82 +279,48 @@ export class Families {
     throw new Refusal("wrong-code", 400);
   }
 
-  /** The new device asks the head to let it in. */
-  ask(device: Device, name: string) {
-    this.#pending(device);
-    this.#db
-      .query("UPDATE devices SET state = 'waiting', asked_name = ? WHERE id = ?")
-      .run(name, device.id);
-  }
-
-  /** The head lets a device in: as a known member, or as a new one. */
-  admit(by: Device, id: string, member: string | null): ActiveDevice {
-    return this.#change(() => {
-      if (!this.isHead(by)) throw new Refusal("head-only");
-      const device = this.device(id);
-      if (device?.family !== by.family || device.state !== "waiting" || !device.invited_by) {
-        throw new Refusal("not-found", 404);
+  /** Lets in a device that has spent a code: as a known member, or as a new one. */
+  join(device: Device, name: string, member: string | null) {
+    this.#change(() => {
+      this.#dropAbandoned();
+      if (this.device(device.id)?.state !== "entered") throw new Refusal("not-found", 404);
+      // Anybody can type the name of the head. The head has another code for own devices.
+      if (device.invited_by && member !== null && member === this.get(device.family).head) {
+        throw new Refusal("head-name");
       }
-      return this.#activate(device, member);
-    });
-  }
-
-  refuse(by: Device, id: string) {
-    if (!this.isHead(by)) throw new Refusal("head-only");
-    const device = this.device(id);
-    if (device?.family === by.family && isPending(device)) this.cancel(device);
-  }
-
-  /** A code from the admin lets in at once: there may be nobody left to ask. */
-  enterByAdmin(device: Device, name: string, member: string | null): ActiveDevice {
-    return this.#change(() => {
-      this.#pending(device);
-      if (device.invited_by) throw new Refusal("head-only");
-      this.#db.query("UPDATE devices SET asked_name = ? WHERE id = ?").run(name, device.id);
-      const active = this.#activate(device, member);
+      if (member !== null) {
+        const known = this.#db
+          .query("SELECT 1 FROM devices WHERE family = ? AND member = ?")
+          .get(device.family, member);
+        if (!known) throw new Refusal("not-found", 404);
+      }
+      const joined = member ?? crypto.randomUUID();
+      this.#activate(device.id, joined, name);
       // Somebody has to manage the family, also when its head has turned off the last device.
       this.#db
         .query(
           `UPDATE families SET head = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM devices
            WHERE family = families.id AND member = families.head AND state = 'active')`,
         )
-        .run(active.member, active.family);
-      return active;
+        .run(joined, device.family);
     });
   }
 
-  /** The new device changed its mind. */
+  /** Forgets a device that has not finished joining. */
   cancel(device: Device) {
-    this.#db
-      .query("DELETE FROM devices WHERE id = ? AND state IN ('entered', 'waiting')")
-      .run(device.id);
+    this.#db.query("DELETE FROM devices WHERE id = ? AND state = 'entered'").run(device.id);
   }
 
-  #activate(device: Device, member: string | null): ActiveDevice {
-    if (member !== null) {
-      const known = this.#db
-        .query("SELECT 1 FROM devices WHERE family = ? AND member = ?")
-        .get(device.family, member);
-      if (!known) throw new Refusal("not-found", 404);
-    }
+  #activate(id: string, member: string | null, name: string | null) {
     this.#db
-      .query("UPDATE devices SET state = 'active', member = ? WHERE id = ?")
-      .run(member ?? crypto.randomUUID(), device.id);
-    const active = this.device(device.id);
-    if (!active || !isActive(active)) throw new Error("The device was not let in");
-    return active;
+      .query("UPDATE devices SET state = 'active', member = ?, asked_name = ? WHERE id = ?")
+      .run(member, name, id);
   }
 
   #dropAbandoned() {
     this.#db
-      .query("DELETE FROM devices WHERE state IN ('entered', 'waiting') AND created_at <= ?")
+      .query("DELETE FROM devices WHERE state = 'entered' AND created_at <= ?")
       .run(Date.now() - JOIN_LIFETIME);
-  }
-
-  #pending(device: Device) {
-    this.#dropAbandoned();
-    const current = this.device(device.id);
-    if (!current || !isPending(current)) throw new Refusal("not-found", 404);
   }
 
   #change<T>(work: () => T): T {
@@ -358,10 +330,6 @@ export class Families {
 
 export function isActive(device: Device): device is ActiveDevice {
   return device.state === "active" && device.member !== null;
-}
-
-export function isPending({ state }: Device): boolean {
-  return state === "entered" || state === "waiting";
 }
 
 function hash(key: string): string {

@@ -1,6 +1,6 @@
 import { MAX_PERSON, SCHEMA_VERSION } from "@avoska/domain";
 import type { BunRequest } from "bun";
-import { type Device, type Families, isActive, isPending, Refusal } from "./families";
+import { type Device, type Families, isActive, Refusal } from "./families";
 import type { Photos } from "./photos";
 import type { Sync } from "./sync";
 
@@ -42,7 +42,7 @@ export function api(families: Families, sync: Sync, photos: Photos) {
     return answer(session(device.id));
   };
 
-  /** What this device may know now. A device that waits learns nothing about the family. */
+  /** What this device may know now. Before it is let in, it learns nothing about the family. */
   function session(id: string) {
     const device = families.device(id);
     if (!device) return { state: "none" };
@@ -65,8 +65,13 @@ export function api(families: Families, sync: Sync, photos: Photos) {
       member: device.member,
       name: device.asked_name ?? "",
       devices,
-      requests: requests.map((other) => ({ id: other.id, name: other.asked_name })),
-      invite: invite && { code: invite.code, expiresIn: invite.expires_at - Date.now() },
+      // An app that has not updated yet shows a question to the head when `name` is not null.
+      requests: requests.map(({ id }) => ({ id, name: null })),
+      invite: invite && {
+        code: invite.code,
+        own: invite.own === 1,
+        expiresIn: invite.expires_at - Date.now(),
+      },
     };
   }
 
@@ -88,36 +93,25 @@ export function api(families: Families, sync: Sync, photos: Photos) {
           if (typeof code !== "string" || !/^\d{6}$/.test(code)) {
             throw new Refusal("wrong-code", 400);
           }
-          // Someone who opened the app twice does not leave a second request behind.
+          // Someone who enters another code does not leave the first try behind.
           const before = deviceOf(request, families);
           const key = families.enter(code, labelOf(request));
           if (before) families.cancel(before);
           giveKey(request, key);
           const device = families.byKey(key);
-          if (device) sync.announce(device.family);
-          return answer({ state: "entered" });
+          return device ? done(device) : answer({ state: "none" });
         }),
-      DELETE: known((request, device) => {
-        families.cancel(device);
-        giveKey(request, "", 0);
-        sync.announce(device.family);
-        return answer({ state: "none" });
-      }),
     },
 
     "/api/join/name": {
       POST: known((_, device, sent) => {
-        if (!isPending(device)) throw new Refusal("not-found", 404);
+        if (device.state !== "entered") throw new Refusal("not-found", 404);
         const { name, same } = parse(sent);
         const asked = typeof name === "string" ? name.trim().slice(0, MAX_PERSON) : "";
-        if (device.invited_by) {
-          families.ask(device, asked);
-          return done(device);
-        }
-        // The admin vouches for this device, so it may learn that the name is taken.
+        // Whoever gave the code vouches for this device, so it may learn that the name is taken.
         const [namesake] = asked ? sync.namesakes(device.family, asked) : [];
         if (namesake && typeof same !== "boolean") return answer({ state: "namesake" });
-        families.enterByAdmin(device, asked, same === true ? (namesake ?? null) : null);
+        families.join(device, asked, same === true ? (namesake ?? null) : null);
         return done(device);
       }),
     },
@@ -129,15 +123,9 @@ export function api(families: Families, sync: Sync, photos: Photos) {
       }),
     },
 
-    "/api/requests/:id": {
-      POST: active((request, device, sent) => {
-        const { member } = parse(sent);
-        const id = request.params["id"] ?? "";
-        families.admit(device, id, typeof member === "string" ? member : null);
-        return done(device);
-      }),
-      DELETE: active((request, device) => {
-        families.refuse(device, request.params["id"] ?? "");
+    "/api/invite/own": {
+      POST: active((_, device) => {
+        families.invite(device, device.family, 1);
         return done(device);
       }),
     },
@@ -235,7 +223,7 @@ function parse(sent: Uint8Array): Record<string, unknown> {
   throw new Refusal("wrong-request", 400);
 }
 
-function giveKey(request: BunRequest, key: string, maxAge = COOKIE_AGE) {
+function giveKey(request: BunRequest, key: string) {
   request.cookies.set({
     name: COOKIE,
     value: key,
@@ -243,7 +231,7 @@ function giveKey(request: BunRequest, key: string, maxAge = COOKIE_AGE) {
     secure: true,
     sameSite: "strict",
     path: "/",
-    maxAge,
+    maxAge: COOKIE_AGE,
   });
 }
 
