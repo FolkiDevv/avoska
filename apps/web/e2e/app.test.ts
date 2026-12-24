@@ -279,6 +279,35 @@ test("a newer link opens in the tab that still shows an old code", async () => {
   await page.getByLabel("Имя").waitFor();
 });
 
+test("the shortcuts on the icon open adding and the shelf, in a new window and in an open one", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  const started = await anna.context().newPage();
+  await started.goto(`${server.url}/#add`);
+  await started.getByRole("textbox", { name: "Что купить" }).waitFor();
+  expect(started.url()).toBe(`${server.url}/`);
+
+  // An open app gets only the new part after "#", and the back gesture does not stop at it.
+  const step = () => anna.evaluate(() => navigation.currentEntry?.index ?? -1);
+  const before = await step();
+  const follow = (shortcut: string) =>
+    anna.evaluate((hash) => {
+      location.hash = hash;
+    }, shortcut);
+  const forgotten = () =>
+    anna.waitForFunction((index) => navigation.currentEntry?.index === index, before);
+  await follow("shelf");
+  await anna.getByRole("heading", { level: 1, name: "Полка" }).waitFor();
+  await forgotten();
+  expect(anna.url()).toBe(`${server.url}/`);
+  await follow("add");
+  await anna.getByRole("textbox", { name: "Что купить" }).waitFor();
+  await forgotten();
+  await follow("add");
+  await forgotten();
+  expect(await anna.locator("dialog").count()).toBe(1);
+});
+
 test("the app opens when its font cannot be loaded", async () => {
   await using server = await startServer();
   const context = await browser.newContext({ ...PHONE, serviceWorkers: "block" });
