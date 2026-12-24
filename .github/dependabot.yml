@@ -1,0 +1,33 @@
+version: 2
+
+updates:
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # The version of Bun is updated by hand, in one commit: "packageManager" and "@types/bun" in
+      # package.json and the image in Dockerfile. Dependabot would move them apart, so the docker
+      # ecosystem is not listed here either.
+      - dependency-name: "@types/bun"
+    groups:
+      # Packages that work only at matching versions, majors included. Names are listed in full: a
+      # wildcard loses to the "minor-and-patch" group.
+      hocuspocus:
+        patterns: ["@hocuspocus/server", "@hocuspocus/provider"]
+      react:
+        patterns: [react, react-dom, "@types/react", "@types/react-dom"]
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
