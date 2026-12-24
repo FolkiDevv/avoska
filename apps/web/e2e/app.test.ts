@@ -308,6 +308,30 @@ test("the shortcuts on the icon open adding and the shelf, in a new window and i
   expect(await anna.locator("dialog").count()).toBe(1);
 });
 
+test("the screenshots of the install prompt are pictures that the app does not keep", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  const { screenshots, kept } = await anna.evaluate(async () => {
+    const manifest: { screenshots: { src: string }[] } = await (
+      await fetch("/manifest.webmanifest")
+    ).json();
+    const screenshots = await Promise.all(
+      manifest.screenshots.map(async ({ src }) => (await fetch(src)).headers.get("content-type")),
+    );
+    const kept: string[] = [];
+    for (const name of await caches.keys()) {
+      for (const request of await (await caches.open(name)).keys()) {
+        kept.push(new URL(request.url).pathname);
+      }
+    }
+    return { screenshots, kept };
+  });
+  expect(screenshots.length).toBeGreaterThan(0);
+  expect(new Set(screenshots)).toEqual(new Set(["image/jpeg"]));
+  expect(kept).toContain("/manifest.webmanifest");
+  expect(kept.filter((path) => path.startsWith("/screenshots/"))).toEqual([]);
+});
+
 test("the app opens when its font cannot be loaded", async () => {
   await using server = await startServer();
   const context = await browser.newContext({ ...PHONE, serviceWorkers: "block" });
