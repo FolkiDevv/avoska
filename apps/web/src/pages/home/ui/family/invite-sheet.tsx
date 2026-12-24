@@ -182,7 +182,6 @@ function CopyLink({ link }: { link: string }) {
     try {
       await navigator.clipboard.writeText(link);
       setCopied(true);
-      screens.notify("Ссылка скопирована");
     } catch {
       // The browser may forbid it. The code on the same sheet still works.
       screens.notify("Ссылка не скопировалась. Воспользуйтесь кодом");
