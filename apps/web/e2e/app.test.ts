@@ -332,6 +332,38 @@ test("the screenshots of the install prompt are pictures that the app does not k
   expect(kept.filter((path) => path.startsWith("/screenshots/"))).toEqual([]);
 });
 
+test("every picture the manifest names comes in its type and size", async () => {
+  await using server = await startServer();
+  const context = await browser.newContext({ ...PHONE, serviceWorkers: "block" });
+  const page = await context.newPage();
+  await page.goto(server.url);
+  const pictures = await page.evaluate(async () => {
+    type Picture = { src: string; sizes: string; type: string };
+    const manifest: {
+      icons: Picture[];
+      screenshots: Picture[];
+      shortcuts: { icons: Picture[] }[];
+    } = await (await fetch("/manifest.webmanifest")).json();
+    const named = [
+      ...manifest.icons,
+      ...manifest.screenshots,
+      ...manifest.shortcuts.flatMap(({ icons }) => icons),
+    ];
+    return Promise.all(
+      named.map(async ({ src, sizes, type }) => {
+        const response = await fetch(src);
+        const { width, height } = await createImageBitmap(await response.blob());
+        const served = `${response.headers.get("content-type")} ${width}x${height}`;
+        return { src, declared: `${type} ${sizes}`, served };
+      }),
+    );
+  });
+  expect(pictures.filter(({ src }) => src.startsWith("/shortcut-")).length).toBeGreaterThan(0);
+  for (const { src, declared, served } of pictures) {
+    expect({ src, served }).toEqual({ src, served: declared });
+  }
+});
+
 test("the app opens when its font cannot be loaded", async () => {
   await using server = await startServer();
   const context = await browser.newContext({ ...PHONE, serviceWorkers: "block" });
