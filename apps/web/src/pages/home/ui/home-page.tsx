@@ -1,5 +1,5 @@
 import type { FamilyList } from "@avoska/domain";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import type { ActiveSession, FamilyClient } from "@/entities/family";
 import { LineIcon } from "@/shared/ui/line-icon";
 import "./home-parts.css";
@@ -17,6 +17,8 @@ import "./home-page.css";
 type Tab = "cart" | "shelf";
 const TITLES: Record<Tab, string> = { cart: "Корзина", shelf: "Полка" };
 const SHOWN_PEOPLE = 3;
+/** The same width as in home-page.css: from it on, the cart and the shelf are side by side. */
+const WIDE = "(min-width: 840px)";
 
 type Props = { client: FamilyClient; list: FamilyList; session: ActiveSession };
 
@@ -30,6 +32,7 @@ export function HomePage({ client, list, session }: Props) {
   const cart = useRef<HTMLElement>(null);
   const shelf = useRef<HTMLElement>(null);
   useBackToCart(tab, setTab);
+  const hasShelf = useShelfAfterCart(tab);
 
   const choose = (next: Tab) => {
     // A second tap on the open tab brings its beginning, as in native apps.
@@ -53,7 +56,7 @@ export function HomePage({ client, list, session }: Props) {
           </section>
           <section ref={shelf} className="pane" data-pane="shelf" aria-label={TITLES.shelf}>
             <h2 className="pane-title">{TITLES.shelf}</h2>
-            <Shelf />
+            {hasShelf && <Shelf />}
           </section>
         </main>
         <Tabs tab={tab} onChoose={choose} />
@@ -62,6 +65,28 @@ export function HomePage({ client, list, session }: Props) {
       <SheetStack />
     </HomeContext>
   );
+}
+
+/**
+ * A phone starts with the cart, and the shelf is the heavier one, so it comes right after the first
+ * frame of the cart. A tap on a button still wins over it, and the tab still opens in one frame.
+ */
+function useShelfAfterCart(tab: Tab): boolean {
+  const [isWide] = useState(() => matchMedia(WIDE).matches);
+  const [isReady, setReady] = useState(isWide);
+  useEffect(() => {
+    if (isReady) return;
+    let timer = 0;
+    // A timer from a frame runs after that frame is painted.
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => startTransition(() => setReady(true)));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [isReady]);
+  return isReady || tab === "shelf";
 }
 
 /** The back gesture of Android first returns to the cart and only then leaves the app. */
