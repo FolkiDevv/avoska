@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright-core";
-import { build } from "vite";
+import { build, type Plugin } from "vite";
 
 /** What only a browser can prove: the built app opens, works and loses nothing without a network. */
 
@@ -22,10 +22,19 @@ setDefaultTimeout(60_000);
 
 let browser: Browser;
 let web: string;
+/** The same app built again later: only a mark in the page tells it from `web`. */
+let newerWeb: string;
 
 beforeAll(async () => {
   web = mkdtempSync(join(tmpdir(), "avoska-web-"));
   await buildApp(web);
+  newerWeb = mkdtempSync(join(tmpdir(), "avoska-newer-web-"));
+  await buildApp(newerWeb, [
+    {
+      name: "newer-version",
+      transformIndexHtml: () => [{ tag: "meta", attrs: { name: "newer-version" } }],
+    },
+  ]);
   // GitHub's runners have Chrome. Elsewhere: bunx playwright-core install chromium
   browser = await chromium.launch(process.env["CI"] ? { channel: "chrome" } : {});
 });
@@ -33,6 +42,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser.close();
   rmSync(web, { recursive: true });
+  rmSync(newerWeb, { recursive: true });
 });
 
 test("two phones work without a network and then agree", async () => {
@@ -56,7 +66,7 @@ test("two phones work without a network and then agree", async () => {
   await anna.reload();
   await cartBecomes(anna, "Сахар", "Соль", "Хлеб");
 
-  server.start();
+  await server.start();
   await anna.context().setOffline(false);
   await misha.context().setOffline(false);
   await cartBecomes(anna, "Сахар", "Соль", "Хлеб", "Чай");
@@ -230,6 +240,60 @@ test("a cold start opens the app from its cache without waking the service worke
     ),
   );
   expect(new Set(sources)).toEqual(new Set(["cache"]));
+});
+
+// Both start from the first launch: its page is older than any service worker.
+
+test("an app open since its first launch takes a new version when hidden, but not over a sheet", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  await server.stop();
+  await server.start(newerWeb);
+
+  // The app looks for a new version when the person comes back to it later.
+  await anna.evaluate(() => {
+    const later = Date.now() + 2 * 60 * 60_000;
+    Date.now = () => later;
+  });
+  await setHidden(anna, true);
+  await setHidden(anna, false);
+  await anna.waitForFunction(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    return registration?.waiting?.state === "installed";
+  });
+
+  await anna.getByRole("button", { name: "Добавить в Корзину", exact: true }).tap();
+  const field = anna.getByRole("textbox", { name: "Что купить" });
+  await field.fill("Моло");
+  await setHidden(anna, true);
+  await Bun.sleep(500);
+  expect(await field.inputValue()).toBe("Моло");
+  expect(await newerVersion(anna).count()).toBe(0);
+
+  await setHidden(anna, false);
+  await anna.getByRole("button", { name: "Готово" }).tap();
+  await allSheetsClosed(anna);
+  await setHidden(anna, true);
+  await newerVersion(anna).waitFor({ state: "attached" });
+  await anna.getByText("Корзина пуста").waitFor();
+});
+
+test("an app open since its first launch updates at once when the server needs newer data", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  await server.stop();
+  await server.start(newerWeb);
+  await anna.context().route("**/api/session", async (route) => {
+    const response = await route.fetch();
+    const session = await response.json();
+    await route.fulfill({ response, json: { ...session, version: session.version + 1 } });
+  });
+
+  // The app asks the server when the person comes back, and too early for its own check.
+  await setHidden(anna, true);
+  await setHidden(anna, false);
+  await newerVersion(anna).waitFor({ state: "attached" });
+  await anna.getByText("Корзина пуста").waitFor();
 });
 
 test("a tab left in another family does not leak its changes into this one", async () => {
@@ -409,6 +473,15 @@ async function add(page: Page, ...products: string[]) {
   await allSheetsClosed(page);
 }
 
+/** A headless page never hides by itself. */
+const setHidden = (page: Page, hidden: boolean) =>
+  page.evaluate((hidden) => {
+    Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+
+const newerVersion = (page: Page) => page.locator("meta[name=newer-version]");
+
 /** Sheets over each other close together, and for a moment several are still on their way out. */
 const allSheetsClosed = (page: Page) =>
   page.locator("dialog").first().waitFor({ state: "detached" });
@@ -441,13 +514,13 @@ const photoIsShown = (page: Page) =>
 
 // The real app and the real server with its commands
 
-async function buildApp(outDir: string) {
+async function buildApp(outDir: string, plugins: Plugin[] = []) {
   const { NODE_ENV } = process.env;
   // A test build would have no service worker.
   process.env.NODE_ENV = "production";
   try {
     const root = join(ROOT, "apps/web");
-    await build({ root, logLevel: "error", build: { outDir, emptyOutDir: true } });
+    await build({ root, logLevel: "error", plugins, build: { outDir, emptyOutDir: true } });
   } finally {
     process.env.NODE_ENV = NODE_ENV ?? "test";
   }
@@ -465,16 +538,31 @@ async function startServer() {
     ...process.env,
     PORT: String(port),
     DATA_DIR: dir,
-    WEB_DIR: web,
     PUBLIC_URL: url,
   };
-  const spawn = () =>
-    Bun.spawn(["bun", "apps/server/src/main.ts"], { cwd: ROOT, env, stdout: "ignore" });
-  let process_ = spawn();
+  const spawn = (dir: string) =>
+    Bun.spawn(["bun", "apps/server/src/main.ts"], {
+      cwd: ROOT,
+      env: { ...env, WEB_DIR: dir },
+      stdout: "ignore",
+    });
+  const answers = async () => {
+    for (let i = 0; i < 100; i++) {
+      const isUp = await fetch(`${url}/health`).then(
+        ({ ok }) => ok,
+        () => false,
+      );
+      if (isUp) return;
+      await Bun.sleep(50);
+    }
+    throw new Error("The server did not start");
+  };
+  let process_ = spawn(web);
   const server = {
     url,
-    start: () => {
-      process_ = spawn();
+    start: (dir = web) => {
+      process_ = spawn(dir);
+      return answers();
     },
     stop: async () => {
       process_.kill();
@@ -492,15 +580,6 @@ async function startServer() {
       rmSync(dir, { recursive: true, force: true });
     },
   };
-  for (let i = 0; i < 100; i++) {
-    if (
-      await fetch(`${url}/health`).then(
-        ({ ok }) => ok,
-        () => false,
-      )
-    )
-      return server;
-    await Bun.sleep(50);
-  }
-  throw new Error("The server did not start");
+  await answers();
+  return server;
 }
