@@ -300,7 +300,7 @@ async function enter(server: Server, code: string, name: string, head?: Page): P
   if (head) {
     await head.getByRole("button", { name: "Впустить" }).tap();
     await head.locator(".round[aria-label=Закрыть]").last().tap();
-    await head.locator("dialog").waitFor({ state: "detached" });
+    await allSheetsClosed(head);
   }
   await page.getByText("Корзина пуста").waitFor();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -321,8 +321,12 @@ async function add(page: Page, ...products: string[]) {
     await field.press("Enter");
   }
   await page.getByRole("button", { name: "Готово" }).tap();
-  await page.locator("dialog").waitFor({ state: "detached" });
+  await allSheetsClosed(page);
 }
+
+/** Sheets over each other close together, and for a moment several are still on their way out. */
+const allSheetsClosed = (page: Page) =>
+  page.locator("dialog").first().waitFor({ state: "detached" });
 
 const buy = (page: Page, product: string) => page.getByLabel(`Куплено: ${product}`).tap();
 
