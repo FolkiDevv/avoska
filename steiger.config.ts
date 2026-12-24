@@ -12,7 +12,9 @@ const knownLayers: Plugin = {
       check: (root) => ({
         diagnostics: root.children
           .filter(
-            ({ type, path }) => type === "folder" && !layers.some((l) => path.endsWith(`/${l}`)),
+            // Windows separates folders with "\".
+            ({ type, path }) =>
+              type === "folder" && !layers.includes(path.split(/[\\/]/).at(-1) ?? ""),
           )
           .map(({ path }) => ({
             message: `Not a layer. Move the code to one of: ${layers.join(", ")}.`,
