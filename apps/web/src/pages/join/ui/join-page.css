@@ -67,6 +67,10 @@
     margin-top: 10px;
   }
 }
+.join-install {
+  align-self: flex-start;
+  margin-top: 8px;
+}
 .join-skip {
   margin-top: auto;
 }

@@ -21,10 +21,15 @@ const REASONS: Record<string, string> = {
     "Это имя главы семьи. Свои устройства глава подключает другим кодом: кружки с буквами вверху, затем «Подключить своё устройство».",
 };
 
-type Props = { client: FamilyClient; state: FamilyState };
+type Props = {
+  client: FamilyClient;
+  state: FamilyState;
+  /** Shows how to install the app. Undefined when it is installed already. */
+  onInstall: (() => void) | undefined;
+};
 
 /** The way into a family: a code and a name. */
-export function JoinPage({ client, state: { session, notice } }: Props) {
+export function JoinPage({ client, state: { session, notice }, onInstall }: Props) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -54,6 +59,7 @@ export function JoinPage({ client, state: { session, notice } }: Props) {
           error={error ?? (notice && NOTICES[notice])}
           onCode={(code) => void run(() => client.join(code))}
           onError={setError}
+          onInstall={onInstall}
         />
       );
   }
@@ -72,11 +78,13 @@ function CodeStep({
   error,
   onCode,
   onError,
+  onInstall,
 }: {
   busy: boolean;
   error: string | undefined;
   onCode: (code: string) => void;
   onError: (text: string) => void;
+  onInstall: (() => void) | undefined;
 }) {
   // The QR code of the head opens the app with the code after "#", which never reaches a log.
   const [code, setCode] = useState(() => pretty(location.hash));
@@ -134,11 +142,10 @@ function CodeStep({
         <p className="join-hint">
           Код покажет глава семьи: кружки с буквами вверху, затем «Пригласить».
         </p>
-        {isSafariTab() && (
-          <p className="join-hint">
-            <b>На iPhone сначала установите приложение:</b> «Поделиться», затем «На экран „Домой“».
-            Откройте Авоську оттуда и введите код там: он сработает только один раз.
-          </p>
+        {onInstall && (
+          <button type="button" className="link join-install" onClick={onInstall}>
+            Как установить приложение
+          </button>
         )}
       </div>
     </main>
@@ -148,12 +155,6 @@ function CodeStep({
 function pretty(text: string): string {
   const digits = text.replace(/\D/g, "").slice(0, 6);
   return digits.length > 3 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
-}
-
-/** On an iPhone an installed app does not see what the browser has saved, the access included. */
-function isSafariTab(): boolean {
-  const { standalone } = navigator as { standalone?: boolean };
-  return standalone === false && /iPhone|iPad/.test(navigator.userAgent);
 }
 
 function NameStep({
