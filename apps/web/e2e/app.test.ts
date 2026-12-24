@@ -358,7 +358,7 @@ test("the copied link lets in another person and, from its own sheet, one more d
     await anna.getByRole("button", { name: /^Семья/ }).tap();
     await anna.getByRole("button", { name: sheet }).tap();
     await anna.getByRole("button", { name: "Скопировать ссылку" }).tap();
-    await anna.getByText("Ссылка скопирована").waitFor();
+    await anna.getByRole("button", { name: "Скопировано" }).waitFor();
     const link = await anna.evaluate(() => navigator.clipboard.readText());
     const code = (await anna.locator("output").innerText()).replace(/\D/g, "");
     expect(link).toBe(`${server.url}/#${code}`);
