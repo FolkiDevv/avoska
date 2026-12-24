@@ -19,12 +19,15 @@ const TITLES: Record<Tab, string> = { cart: "Корзина", shelf: "Полка
 const SHOWN_PEOPLE = 3;
 /** The same width as in home-page.css: from it on, the cart and the shelf are side by side. */
 const WIDE = "(min-width: 840px)";
+/** Where the shortcuts of the app lead, the same as in manifest.webmanifest. */
+const ADD = "#add";
+const SHELF = "#shelf";
 
 type Props = { client: FamilyClient; list: FamilyList; session: ActiveSession };
 
 export function HomePage({ client, list, session }: Props) {
   const [screens] = useState(() => new Screens());
-  const [tab, setTab] = useState<Tab>("cart");
+  const [tab, setTab] = useState<Tab>(() => (location.hash === SHELF ? "shelf" : "cart"));
   const home = useMemo(
     () => ({ client, list, session, screens }),
     [client, list, session, screens],
@@ -32,6 +35,7 @@ export function HomePage({ client, list, session }: Props) {
   const cart = useRef<HTMLElement>(null);
   const shelf = useRef<HTMLElement>(null);
   useBackToCart(tab, setTab);
+  useShortcuts(screens, setTab);
   const hasShelf = useShelfAfterCart(tab);
 
   const choose = (next: Tab) => {
@@ -97,6 +101,36 @@ function useBackToCart(tab: Tab, setTab: (tab: Tab) => void) {
     watcher.onclose = () => setTab("cart");
     return () => watcher.destroy();
   }, [tab, setTab]);
+}
+
+/**
+ * A long press on the icon of the app offers to add a product or to open the shelf. The shortcut
+ * starts the app at its address, and an app that is open already gets only the new part after "#".
+ */
+function useShortcuts(screens: Screens, setTab: (tab: Tab) => void) {
+  useEffect(() => {
+    const take = () => {
+      if (location.hash === ADD) {
+        const top = screens.state.sheets.at(-1);
+        if (top?.view.type !== "add" || top.closing) screens.open({ type: "add" });
+      } else if (location.hash === SHELF) {
+        screens.closeAll();
+        setTab("shelf");
+      } else return;
+      forgetShortcut();
+    };
+    take();
+    window.addEventListener("hashchange", take);
+    return () => window.removeEventListener("hashchange", take);
+  }, [screens, setTab]);
+}
+
+/** Without this the back gesture would stop at the address of the shortcut on its way out. */
+function forgetShortcut() {
+  const index = "navigation" in window ? (navigation.currentEntry?.index ?? 0) : 0;
+  const before = index > 0 ? navigation.entries()[index - 1] : undefined;
+  if (before?.sameDocument && before.url === new URL("/", location.href).href) navigation.back();
+  else history.replaceState(null, "", "/");
 }
 
 function People() {

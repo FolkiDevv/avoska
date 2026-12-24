@@ -25,5 +25,18 @@
       "type": "image/png",
       "purpose": "monochrome"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Добавить в Корзину",
+      "short_name": "Добавить",
+      "url": "/#add",
+      "icons": [{ "src": "/shortcut-add-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Полка",
+      "url": "/#shelf",
+      "icons": [{ "src": "/shortcut-shelf-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
   ]
 }
