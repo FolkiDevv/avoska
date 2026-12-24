@@ -4,6 +4,7 @@ const PATHS = {
   cart: "M3 9.5h18l-2 10.5H5zM8 9.5l3-6M16 9.5l-3-6",
   check: "M5 12.5 10 17.5 19.5 7",
   close: "M5 5l14 14M19 5 5 19",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   down: "M6 9l6 6 6-6",
   minus: "M5 12h14",
   next: "M9 5l7 7-7 7",
@@ -13,7 +14,7 @@ const PATHS = {
   zoom: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7",
 };
 
-const THIN = new Set<string>(["cart", "shelf", "camera"]);
+const THIN = new Set<string>(["cart", "shelf", "camera", "copy"]);
 
 export function LineIcon({ name }: { name: keyof typeof PATHS }) {
   return (
