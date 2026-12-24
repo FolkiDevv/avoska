@@ -136,6 +136,32 @@ test("a photo asked for before it reached the server shows up when it does", asy
   await photoIsShown(misha);
 });
 
+test("the first screen shows the photo it got ready ahead, without asking again", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  await add(anna, "Кофе");
+  await anna.locator(".cart-row-open").tap();
+  await anna.getByRole("button", { name: "Сменить картинку" }).tap();
+  await anna.locator("input[type=file]").first().setInputFiles(PHOTO);
+  // Sent and kept: no news about photos comes after this.
+  await anna.waitForFunction(async () => {
+    const kept = await (await caches.open("avoska-photos")).keys();
+    return kept.some(({ url }) => url.endsWith("/small"));
+  });
+
+  // The app opens again in a new tab.
+  const tab = await anna.context().newPage();
+  const pictures: string[] = [];
+  tab.on("request", (request) => {
+    if (request.resourceType() === "image" && request.url().includes("/api/photos/")) {
+      pictures.push(request.url());
+    }
+  });
+  await tab.goto(anna.url());
+  await photoIsShown(tab);
+  expect(pictures).toHaveLength(1);
+});
+
 test("a tab left in another family does not leak its changes into this one", async () => {
   await using server = await startServer();
   const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
