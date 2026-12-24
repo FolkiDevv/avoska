@@ -144,6 +144,15 @@ test("a newer link opens in the tab that still shows an old code", async () => {
   await page.getByLabel("Имя").waitFor();
 });
 
+test("the app opens when its font cannot be loaded", async () => {
+  await using server = await startServer();
+  const context = await browser.newContext({ ...PHONE, serviceWorkers: "block" });
+  await context.route(/\.woff2$/, (route) => route.abort());
+  const page = await context.newPage();
+  await page.goto(server.url);
+  await page.getByRole("button", { name: "Войти" }).waitFor({ timeout: 5000 });
+});
+
 // What a person does
 
 async function enter(server: Server, code: string, name: string, head?: Page): Promise<Page> {

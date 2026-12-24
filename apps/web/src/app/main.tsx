@@ -14,7 +14,8 @@ async function start() {
   const root = document.getElementById("root");
   if (!root) throw new Error("index.html has no #root element");
   const client = new FamilyClient();
-  const fonts = document.fonts.load("16px Onest", "Жq");
+  // A font that did not load is no reason to show nothing: the text then uses the system one.
+  const fonts = document.fonts.load("16px Onest", "Жq").catch(() => []);
   await client.start();
   // The first picture is the finished one: with its text, its font and its pictures.
   const { list } = client.state;
