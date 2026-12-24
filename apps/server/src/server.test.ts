@@ -2,6 +2,7 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { addDraft, buy, interpret, SCHEMA_VERSION, setPerson } from "@avoska/domain";
 import { INVITE_LIFETIME, JOIN_LIFETIME, MAX_WRONG_CODES } from "./families";
+import { MAX_DOCUMENT, MEASURE_PAUSE } from "./sync";
 import { Phone, type TestServer, testServer, until } from "./testing";
 
 afterEach(() => {
@@ -343,6 +344,45 @@ describe("sync", () => {
     const { size } = tablet.list.doc.getMap("junk");
     expect(size).toBeGreaterThan(0);
     expect(size).toBeLessThan(5);
+  });
+
+  test("a flood of damaged edits does not close the list for others", async () => {
+    await using server = testServer();
+    const { family, anya } = await familyWithHead(server);
+    const misha = await joinByHead(server, anya, "Миша");
+    const socket = new WebSocket(`ws://${server.url.host}/api/sync?v=${SCHEMA_VERSION}`, {
+      headers: { cookie: misha.cookie, origin: server.url.origin },
+    } as unknown as string[]);
+    await new Promise((resolve) => socket.addEventListener("open", resolve));
+    socket.binaryType = "arraybuffer";
+    const refused = new Promise<void>((resolve) => {
+      socket.addEventListener("message", ({ data }) => {
+        const CLOSE = 7;
+        if (new Uint8Array(data)[family.length + 1] === CLOSE) resolve();
+      });
+    });
+    const long = (bytes: Uint8Array) => {
+      const { length } = bytes;
+      const size = [length, length >> 7, length >> 14, length >> 21].map((part) => part & 127);
+      return [new Uint8Array(size.map((part, i) => (i < 3 ? part | 128 : part))), bytes];
+    };
+    const send = (...parts: Uint8Array[]) =>
+      socket.send(Buffer.concat([...long(Buffer.from(family)), ...parts]));
+    send(new Uint8Array([2, 0, 1, 120]));
+    const sendDamaged = (size: number) =>
+      send(new Uint8Array([0, 2]), ...long(new Uint8Array(size).fill(255)));
+    // Five big ones and then small ones, so that not a single edit fits in the rest.
+    for (let i = 0; i < 5; i++) sendDamaged(Math.floor((MAX_DOCUMENT - 1000) / 5));
+    for (let i = 0; i < 20; i++) sendDamaged(60);
+    await refused;
+    socket.close();
+
+    later(MEASURE_PAUSE);
+    add(anya, "соль");
+    await until(() => !anya.unsent);
+    expect(anya.closeCode).toBe(0);
+    await misha.connect(family);
+    expect(cart(misha)).toEqual(["Соль"]);
   });
 
   test("an app of another version has to update first", async () => {

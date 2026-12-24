@@ -36,7 +36,7 @@ docker compose exec avoska family create "Дом"
 ```sh
 docker compose exec avoska family list             # семьи и их номера
 docker compose exec avoska family invite 1         # код, если потеряны все устройства
-docker compose exec avoska family head 1 "Аня"     # новый глава семьи
+docker compose exec avoska family head 1 "Аня"     # новый глава, имя при входе
 ```
 
 ### Копии

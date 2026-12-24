@@ -20,8 +20,10 @@ const SYNC_QUESTION = 0;
 const REVOKED = 4401;
 
 /** Five years of a family take about 2 MB. More than this is a mistake or an attack. */
-const MAX_DOCUMENT = 32 * 1024 * 1024;
+export const MAX_DOCUMENT = 32 * 1024 * 1024;
 const MAX_MESSAGE = 8 * 1024 * 1024;
+/** Measuring a big document holds up everybody, so a crowd of messages must not cause it often. */
+export const MEASURE_PAUSE = 10_000;
 
 /**
  * Keeps one Yjs document per family and passes the edits between its devices. The key of a device
@@ -32,8 +34,8 @@ export class Sync {
   readonly #families: Families;
   readonly #server: Hocuspocus<Context>;
   readonly #sockets = new Map<string, Set<ServerWebSocket<Socket>>>();
-  /** Not less than the real size: every edit adds to it, and a save takes it anew. */
-  readonly #sizes = new Map<string, number>();
+  /** Sizes of open documents. Every edit adds to `bytes`, so it is never less than the real size. */
+  readonly #sizes = new Map<string, { bytes: number; measuredAt: number }>();
 
   constructor(db: Database, families: Families) {
     this.#db = db;
@@ -51,21 +53,28 @@ export class Sync {
           throw Object.assign(new Error("revoked"), { code: REVOKED, reason: "revoked" });
         }
       },
-      beforeSync: async ({ type, payload, documentName }) => {
+      beforeSync: async ({ type, payload, document, documentName }) => {
         // A phone that asks what is new adds nothing.
         if (type === SYNC_QUESTION) return;
-        const size = (this.#sizes.get(documentName) ?? 0) + payload.byteLength;
-        if (size > MAX_DOCUMENT) throw new Error("The document of the family is too big");
-        this.#sizes.set(documentName, size);
+        const added = payload.byteLength;
+        let size = this.#sizes.get(documentName) ?? { bytes: 0, measuredAt: 0 };
+        // Damaged and repeated edits were counted too, though they change nothing.
+        if (size.bytes + added > MAX_DOCUMENT && Date.now() - size.measuredAt >= MEASURE_PAUSE) {
+          size = this.#measured(documentName, Y.encodeStateAsUpdate(document));
+        }
+        if (size.bytes + added > MAX_DOCUMENT) {
+          throw new Error("The document of the family is too big");
+        }
+        size.bytes += added;
       },
       onLoadDocument: async ({ documentName }) => {
         const state = this.#load(documentName);
-        this.#sizes.set(documentName, state?.byteLength ?? 0);
+        this.#measured(documentName, state);
         return state ?? undefined;
       },
       onStoreDocument: async ({ document, documentName }) => {
         const state = Y.encodeStateAsUpdate(document);
-        this.#sizes.set(documentName, state.byteLength);
+        this.#measured(documentName, state);
         db.query(
           `INSERT INTO documents (family, state, updated_at) VALUES (?1, ?2, ?3)
            ON CONFLICT (family) DO UPDATE SET state = ?2, updated_at = ?3`,
@@ -158,6 +167,12 @@ export class Sync {
     }
     this.#server.flushPendingStores();
     await this.#server.destroy();
+  }
+
+  #measured(family: string, state: Uint8Array | null) {
+    const size = { bytes: state?.byteLength ?? 0, measuredAt: Date.now() };
+    this.#sizes.set(family, size);
+    return size;
   }
 
   #load(family: string): Uint8Array | null {
