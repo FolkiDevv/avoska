@@ -16,6 +16,9 @@
   & .dim {
     font-variant-numeric: tabular-nums;
   }
+  & .primary {
+    margin-top: 16px;
+  }
 }
 .invite-qr {
   width: 196px;

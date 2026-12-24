@@ -347,6 +347,37 @@ test("a newer link opens in the tab that still shows an old code", async () => {
   await page.getByLabel("Имя").waitFor();
 });
 
+test("the copied link lets in another person and, from its own sheet, one more device of the head", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  await anna.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  for (const [sheet, name] of [
+    ["Пригласить", "Миша"],
+    ["Подключить своё устройство", null],
+  ] as const) {
+    await anna.getByRole("button", { name: /^Семья/ }).tap();
+    await anna.getByRole("button", { name: sheet }).tap();
+    await anna.getByRole("button", { name: "Скопировать ссылку" }).tap();
+    await anna.getByText("Ссылка скопирована").waitFor();
+    const link = await anna.evaluate(() => navigator.clipboard.readText());
+    const code = (await anna.locator("output").innerText()).replace(/\D/g, "");
+    expect(link).toBe(`${server.url}/#${code}`);
+
+    const other = await (await browser.newContext(PHONE)).newPage();
+    await other.goto(link);
+    await stayInBrowser(other);
+    await other.getByRole("button", { name: "Войти" }).tap();
+    if (name) {
+      await other.getByLabel("Имя").fill(name);
+      await other.getByRole("button", { name: "Готово" }).tap();
+    }
+    await other.getByText("Корзина пуста").waitFor();
+    await anna.getByText(name ? `Готово, ${name} теперь в семье.` : "Готово, устройство").waitFor();
+    await anna.locator(".round[aria-label=Закрыть]").last().tap();
+    await allSheetsClosed(anna);
+  }
+});
+
 test("the shortcuts on the icon open adding and the shelf, in a new window and in an open one", async () => {
   await using server = await startServer();
   const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
