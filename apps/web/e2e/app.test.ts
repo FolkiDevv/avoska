@@ -62,6 +62,10 @@ test("two phones work without a network and then agree", async () => {
   await cartBecomes(anna, "Сахар", "Соль", "Хлеб", "Чай");
   await cartBecomes(misha, "Сахар", "Соль", "Хлеб", "Чай");
 
+  // The shelf is built in the background after the cart, so its tab opens in one frame.
+  await anna
+    .locator('[data-pane="shelf"] .card-open', { hasText: "Молоко" })
+    .waitFor({ state: "attached" });
   // Both bought the same line, so it is one purchase.
   await anna.getByRole("button", { name: "Полка" }).tap();
   await anna.locator(".card-open", { hasText: "Молоко" }).tap();
