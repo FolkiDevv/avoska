@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, chromium, type Page } from "playwright-core";
+import { type Browser, chromium, type Locator, type Page } from "playwright-core";
 import { build } from "vite";
 
 /** What only a browser can prove: the built app opens, works and loses nothing without a network. */
@@ -71,6 +71,53 @@ test("two phones work without a network and then agree", async () => {
   await anna.locator(".card-open", { hasText: "Молоко" }).tap();
   await anna.getByRole("heading", { name: "Покупки" }).waitFor();
   expect(await anna.getByRole("button", { name: /^Удалить покупку/ }).count()).toBe(1);
+});
+
+test("a shelf longer than its first piece shows every card once, in either order", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  // More than one piece of the shelf, from many departments.
+  const products = [
+    "Молоко",
+    "Хлеб",
+    "Яйца",
+    "Сыр",
+    "Кефир",
+    "Творог",
+    "Бананы",
+    "Яблоки",
+    "Лимон",
+    "Картофель",
+    "Морковь",
+    "Лук",
+    "Курица",
+    "Фарш",
+    "Рыба",
+    "Рис",
+    "Гречка",
+    "Макароны",
+    "Мука",
+    "Сахар",
+    "Соль",
+    "Чай",
+    "Кофе",
+    "Печенье",
+    "Сок",
+    "Вода",
+    "Мыло",
+    "Шампунь",
+    "Губки",
+    "Салфетки",
+  ];
+  await add(anna, ...products);
+  await cartBecomes(anna, ...products);
+  for (const product of products) await buy(anna, product);
+  await cartBecomes(anna);
+
+  await anna.getByRole("button", { name: "Полка" }).tap();
+  await shelfBecomes(anna, ...products);
+  await anna.getByRole("button", { name: "Недавние" }).tap();
+  await shelfBecomes(anna, ...products);
 });
 
 test("a photo taken without a network gets to the family, an excluded phone keeps nothing", async () => {
@@ -279,8 +326,13 @@ async function add(page: Page, ...products: string[]) {
 
 const buy = (page: Page, product: string) => page.getByLabel(`Куплено: ${product}`).tap();
 
-async function cartBecomes(page: Page, ...products: string[]) {
-  const names = page.locator('[data-pane="cart"] .cart-row:not([data-leaving]) .name');
+const cartBecomes = (page: Page, ...products: string[]) =>
+  namesBecome(page.locator('[data-pane="cart"] .cart-row:not([data-leaving]) .name'), products);
+
+const shelfBecomes = (page: Page, ...products: string[]) =>
+  namesBecome(page.locator('[data-pane="shelf"] .card .name'), products);
+
+async function namesBecome(names: Locator, products: string[]) {
   const expected = products.sort().join();
   const deadline = Date.now() + 15_000;
   let found = "";
