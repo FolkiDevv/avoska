@@ -2,8 +2,10 @@ import { addAgain, type FamilyList, type ShelfItem } from "@avoska/domain";
 import {
   type ComponentProps,
   type ReactNode,
+  startTransition,
   useCallback,
   useDeferredValue,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -43,8 +45,11 @@ export function Shelf() {
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the list changes in place, `revision` tells when
+  const items = useMemo(() => list.shelf(), [list, revision]);
+  const count = usePieces(items.length, sort);
+
+  // A new `items` comes with every change of the list, so the cards follow it.
   return useMemo(() => {
-    const items = list.shelf();
     if (items.length === 0) {
       return (
         <div className="blank">
@@ -57,10 +62,15 @@ export function Shelf() {
       );
     }
     const suggested = new Set(list.suggestions(today).map(({ product }) => product));
-    const cards = (shown: readonly ShelfItem[]) =>
-      shown.map((item) =>
+    // The first `count` cards in the order they stand, across the departments.
+    let left = count;
+    const cards = (shown: readonly ShelfItem[]) => {
+      const part = shown.slice(0, left);
+      left -= part.length;
+      return part.map((item) =>
         card(list, item, today, suggested, { onOpen: open, onView: view, onPut: put }),
       );
+    };
     return (
       <>
         <fieldset className="sorting" aria-label="Порядок">
@@ -80,16 +90,39 @@ export function Shelf() {
             <ul className="cards">{cards(items)}</ul>
           </section>
         ) : (
-          list.byDepartment(items).map(({ department, items: shown }) => (
-            <section key={department.id} className="group">
-              <h2>{department.name}</h2>
-              <ul className="cards">{cards(shown)}</ul>
-            </section>
-          ))
+          list.byDepartment(items).map(
+            ({ department, items: shown }) =>
+              left > 0 && (
+                <section key={department.id} className="group">
+                  <h2>{department.name}</h2>
+                  <ul className="cards">{cards(shown)}</ul>
+                </section>
+              ),
+          )
         )}
       </>
     );
-  }, [list, revision, today, sort, open, view, put]);
+  }, [list, items, count, today, sort, open, view, put]);
+}
+
+/**
+ * Cards come a piece at a time. All of them in one commit hold a slow phone for half a second, and
+ * a tap in that time waits; between short pieces it is answered at once. The first piece fills
+ * more than a screen, and a new order starts again from it.
+ */
+const PIECE = 24;
+
+function usePieces(total: number, order: string): number {
+  const [shown, setShown] = useState({ order, count: PIECE });
+  const count = shown.order === order ? shown.count : PIECE;
+  useEffect(() => {
+    if (count >= total) return;
+    const timer = setTimeout(() =>
+      startTransition(() => setShown({ order, count: count + PIECE })),
+    );
+    return () => clearTimeout(timer);
+  }, [count, total, order]);
+  return count;
 }
 
 function card(

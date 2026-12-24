@@ -32,9 +32,10 @@
   min-width: 0;
   border-radius: 24px;
   background: var(--tint);
-  /* Cards out of sight cost nothing until somebody scrolls to them. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 176px;
+  /*
+   * No content-visibility here. On a phone it made closing a sheet restyle every skipped card one by
+   * one (a quarter of a second for 250 of them), and a scroll unskipped them one at a time.
+   */
 
   & .name {
     font-size: 15.5px;
@@ -130,7 +131,6 @@
   /* The last card of an odd row takes the whole width and lies flat. */
   .card:last-child:nth-child(odd) {
     grid-column: 1 / -1;
-    contain-intrinsic-size: auto 118px;
 
     & .card-open {
       flex-direction: row;
