@@ -13,8 +13,37 @@ const PHOTOS = "avoska-photos";
 const cacheName = digest(JSON.stringify(FILES)).then((hash) => PREFIX + hash);
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(install());
+  event.waitUntil(Promise.all([route(event), install()]));
 });
+
+type RouterRule = {
+  condition: { requestMode?: RequestMode; urlPattern: URLPatternInit };
+  source: { cacheName: string };
+};
+type Router = { addRoutes?: (rules: RouterRule[]) => Promise<void> };
+
+/**
+ * A browser that knows static routes (Chrome 123 and later) opens the page and the files of the app
+ * straight from the cache of this version, without waking the worker up first: on a phone that is a
+ * good part of a cold start. The fetch handler below answers the same requests the same way.
+ */
+async function route(event: ExtendableEvent) {
+  const own = (pathname: string): URLPatternInit => ({
+    pathname,
+    search: "",
+    baseURL: self.location.origin,
+  });
+  try {
+    const source = { cacheName: await cacheName };
+    await (event as ExtendableEvent & Router).addRoutes?.([
+      { condition: { requestMode: "navigate", urlPattern: own("/") }, source },
+      { condition: { urlPattern: own("/assets/*") }, source },
+    ]);
+  } catch (error) {
+    // The fetch handler answers then, as in other browsers.
+    console.error(error);
+  }
+}
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(activate());
