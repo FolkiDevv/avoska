@@ -18,9 +18,10 @@ async function start() {
   const fonts = document.fonts.load("16px Onest", "Жq").catch(() => []);
   await client.start();
   // The first picture is the finished one: with its text, its font and its pictures.
-  const { list } = client.state;
-  const pictures = list && readyFirstPictures(list);
+  // The patience counts from here: finding the pictures takes a while on a long history.
   const patience = new Promise((resolve) => setTimeout(resolve, PATIENCE));
+  const { list } = client.state;
+  const pictures = list && readyFirstPictures(list, client.photos.revision);
   await Promise.race([Promise.all([fonts, pictures]), patience]);
   createRoot(root).render(
     <StrictMode>
