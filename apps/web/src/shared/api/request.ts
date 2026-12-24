@@ -36,10 +36,20 @@ async function send(method: string, path: string, body: unknown, signal?: AbortS
     // A login page of a hotel network or of a proxy is not an answer.
     redirect: "error",
     cache: "no-store",
-    signal: signal ? AbortSignal.any([patience, signal]) : patience,
+    signal: signal ? either(patience, signal) : patience,
     ...(body !== undefined && { body: isFile ? body : JSON.stringify(body) }),
   });
   const value: unknown = await reply.json();
   if (typeof value !== "object" || value === null) throw new Error("Not an object");
   return { reply, value };
+}
+
+/** AbortSignal.any would do, but phones with Safari 17.3 or Chrome 115 do not have it. */
+function either(...signals: AbortSignal[]): AbortSignal {
+  const any = new AbortController();
+  for (const signal of signals) {
+    if (signal.aborted) any.abort(signal.reason);
+    else signal.addEventListener("abort", () => any.abort(signal.reason), { once: true });
+  }
+  return any.signal;
 }

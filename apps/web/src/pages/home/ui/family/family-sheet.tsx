@@ -147,7 +147,13 @@ function Member({ member, devices }: { member: string; devices: FamilyDevice[] }
 
 /** People with their devices, the head first. */
 export function membersOf(devices: readonly FamilyDevice[], head: string | null) {
-  const members = Map.groupBy(devices, ({ member }) => member);
+  // Map.groupBy would do, but phones with Safari 17.3 or Chrome 116 do not have it.
+  const members = new Map<string, FamilyDevice[]>();
+  for (const device of devices) {
+    const own = members.get(device.member);
+    if (own) own.push(device);
+    else members.set(device.member, [device]);
+  }
   return [...members]
     .map(([member, own]) => ({ member, devices: own }))
     .sort((a, b) => Number(b.member === head) - Number(a.member === head));
