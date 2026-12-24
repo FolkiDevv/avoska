@@ -8,10 +8,11 @@ let checkedAt = 0;
 /** Turns on the work without a network and keeps the app fresh. */
 export async function keepUpdated() {
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
-  const wasControlled = navigator.serviceWorker.controller !== null;
+  let isControlled = navigator.serviceWorker.controller !== null;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    // The very first worker changes nothing for the page that has just loaded.
-    if (wasControlled) location.reload();
+    // The very first worker changes nothing for the page that has just loaded, the next one does.
+    if (isControlled) location.reload();
+    isControlled = true;
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) applyQuietly();
