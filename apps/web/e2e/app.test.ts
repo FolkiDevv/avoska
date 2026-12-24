@@ -133,6 +133,17 @@ test("a tab left in another family does not leak its changes into this one", asy
   await cartBecomes(boris, "Чай");
 });
 
+test("a newer link opens in the tab that still shows an old code", async () => {
+  await using server = await startServer();
+  const code = await server.command("family", "create", "Дом");
+  const page = await (await browser.newContext(PHONE)).newPage();
+  await page.goto(`${server.url}/#000000`);
+  await page.getByRole("button", { name: "Войти" }).waitFor();
+  await page.goto(`${server.url}/#${code}`);
+  await page.getByRole("button", { name: "Войти" }).tap();
+  await page.getByLabel("Имя").waitFor();
+});
+
 // What a person does
 
 async function enter(server: Server, code: string, name: string, head?: Page): Promise<Page> {

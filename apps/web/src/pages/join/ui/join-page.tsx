@@ -1,5 +1,5 @@
 import { MAX_PERSON } from "@avoska/domain";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { FamilyClient, FamilyState, Notice } from "@/entities/family";
 import { Refused, Unreachable } from "@/shared/api";
 import { bagUrl } from "@/shared/ui/emoji";
@@ -92,6 +92,14 @@ function CodeStep({
 }) {
   // The QR code of the head opens the app with the code after "#", which never reaches a log.
   const [code, setCode] = useState(() => pretty(location.hash));
+  // A newer link may open in this very tab: then only the part after "#" changes.
+  useEffect(() => {
+    const take = () => {
+      if (location.hash.length > 1) setCode(pretty(location.hash));
+    };
+    window.addEventListener("hashchange", take);
+    return () => window.removeEventListener("hashchange", take);
+  }, []);
   const submit = () => {
     const digits = code.replace(/\D/g, "");
     if (digits.length !== 6) {
