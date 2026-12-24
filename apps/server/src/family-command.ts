@@ -56,16 +56,12 @@ export function familyCommand(db: Database, publicUrl: string, args: string[]): 
     case "head": {
       const family = byNumber(first);
       const devices = families.activeDevices(family.id);
+      const byId = devices.filter(({ member }) => member.slice(0, SHORT_ID) === second);
       // Any member can change the names in the list, so only the ones given while joining decide.
-      const found = new Set(
-        devices
-          .filter(
-            ({ member, asked_name: name }) =>
-              member.slice(0, SHORT_ID) === second ||
-              (name && normalizeName(name) === normalizeName(second)),
-          )
-          .map(({ member }) => member),
+      const byName = devices.filter(
+        ({ asked_name: name }) => name && normalizeName(name) === normalizeName(second),
       );
+      const found = new Set((byId.length > 0 ? byId : byName).map(({ member }) => member));
       const [member] = found;
       if (!member || found.size > 1) {
         const names = sync.names(family.id);

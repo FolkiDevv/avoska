@@ -13,6 +13,9 @@ export type Socket = {
 };
 type Context = { device: string };
 
+/** The type of a message that asks what is new, as the sync protocol of Yjs numbers it. */
+const SYNC_QUESTION = 0;
+
 /** Close codes the app understands. Codes from 4000 on are free for applications. */
 const REVOKED = 4401;
 
@@ -29,7 +32,7 @@ export class Sync {
   readonly #families: Families;
   readonly #server: Hocuspocus<Context>;
   readonly #sockets = new Map<string, Set<ServerWebSocket<Socket>>>();
-  /** Not less than the real size: every message adds to it, and a save takes it anew. */
+  /** Not less than the real size: every edit adds to it, and a save takes it anew. */
   readonly #sizes = new Map<string, number>();
 
   constructor(db: Database, families: Families) {
@@ -43,15 +46,15 @@ export class Sync {
         const device = families.device(context.device);
         if (device?.state !== "active" || device.family !== documentName) throw new Error("denied");
       },
-      beforeHandleMessage: async ({ context, document, documentName, update }) => {
+      beforeHandleMessage: async ({ context }) => {
         if (families.device(context.device)?.state !== "active") {
           throw Object.assign(new Error("revoked"), { code: REVOKED, reason: "revoked" });
         }
-        let size = (this.#sizes.get(documentName) ?? 0) + update.byteLength;
-        // The sum also counts messages without edits, so before a refusal the size is taken anew.
-        if (size > MAX_DOCUMENT) {
-          size = Y.encodeStateAsUpdate(document).byteLength + update.byteLength;
-        }
+      },
+      beforeSync: async ({ type, payload, documentName }) => {
+        // A phone that asks what is new adds nothing.
+        if (type === SYNC_QUESTION) return;
+        const size = (this.#sizes.get(documentName) ?? 0) + payload.byteLength;
         if (size > MAX_DOCUMENT) throw new Error("The document of the family is too big");
         this.#sizes.set(documentName, size);
       },
