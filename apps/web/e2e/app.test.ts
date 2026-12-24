@@ -162,6 +162,29 @@ test("the first screen shows the photo it got ready ahead, without asking again"
   expect(pictures).toHaveLength(1);
 });
 
+test("a cold start opens the app from its cache without waking the service worker up", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  // The worker is asleep, as after a while without the app, and there is no network.
+  const devtools = await anna.context().newCDPSession(anna);
+  await devtools.send("ServiceWorker.enable");
+  await devtools.send("ServiceWorker.stopAllWorkers");
+  await anna.context().setOffline(true);
+
+  await anna.reload();
+  await anna.getByText("Корзина пуста").waitFor();
+  const sources = await anna.evaluate(() =>
+    [
+      ...performance.getEntriesByType("navigation"),
+      ...performance.getEntriesByType("resource").filter(({ name }) => name.includes("/assets/")),
+    ].map(
+      (entry) =>
+        (entry as PerformanceEntry & { workerMatchedSourceType?: string }).workerMatchedSourceType,
+    ),
+  );
+  expect(new Set(sources)).toEqual(new Set(["cache"]));
+});
+
 test("a tab left in another family does not leak its changes into this one", async () => {
   await using server = await startServer();
   const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
