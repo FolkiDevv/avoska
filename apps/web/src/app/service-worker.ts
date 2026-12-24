@@ -28,6 +28,7 @@ type Router = { addRoutes?: (rules: RouterRule[]) => Promise<void> };
  * good part of a cold start. The fetch handler below answers the same requests the same way.
  */
 async function route(event: ExtendableEvent) {
+  if (routesCrashBrowser()) return;
   const own = (pathname: string): URLPatternInit => ({
     pathname,
     search: "",
@@ -43,6 +44,22 @@ async function route(event: ExtendableEvent) {
     // The fetch handler answers then, as in other browsers.
     console.error(error);
   }
+}
+
+type Brands = {
+  userAgentData?: { platform: string; brands: { brand: string; version: string }[] };
+};
+
+/**
+ * Chrome for Android 145 crashes as a whole when the app opens from its icon on the home screen and
+ * the page comes by a static route, on every start; Chrome 159 opens it. The versions between were
+ * not tried, so an older Chromium on Android keeps only the fetch handler.
+ */
+function routesCrashBrowser(): boolean {
+  const agent = (self.navigator as WorkerNavigator & Brands).userAgentData;
+  if (agent?.platform !== "Android") return false;
+  const chromium = agent.brands.find(({ brand }) => brand === "Chromium");
+  return chromium !== undefined && Number(chromium.version) < 159;
 }
 
 self.addEventListener("activate", (event) => {
