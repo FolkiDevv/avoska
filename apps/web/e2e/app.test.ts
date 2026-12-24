@@ -97,6 +97,42 @@ test("a photo taken without a network gets to the family, an excluded phone keep
   });
 });
 
+test("a tab left in another family does not leak its changes into this one", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  const boris = await enter(server, await server.command("family", "create", "Дача"), "Боря");
+
+  // A tab that has just opened starts its changes anew, so they do not wait for earlier ones.
+  await anna.reload();
+  await anna.getByText("Корзина пуста").waitFor();
+  // What a tab of the family "Дом" tells the other tabs of its device.
+  await anna.evaluate(() => {
+    const said: unknown[] = [];
+    Object.assign(window, { said });
+    new BroadcastChannel("avoska").onmessage = ({ data }) => said.push(data);
+  });
+  await add(anna, "Кофе");
+  const said = await anna.evaluate(() =>
+    JSON.stringify((window as unknown as { said: unknown[] }).said, (_, value) =>
+      value instanceof Uint8Array ? { bytes: [...value] } : value,
+    ),
+  );
+  expect(said).toContain("bytes");
+
+  // The same words reach a tab that is already in "Дача".
+  await boris.evaluate((said) => {
+    const tabs = new BroadcastChannel("avoska");
+    const messages = JSON.parse(said, (_, value) =>
+      value?.bytes ? new Uint8Array(value.bytes) : value,
+    );
+    for (const message of messages) tabs.postMessage(message);
+  }, said);
+  await add(boris, "Чай");
+  await cartBecomes(boris, "Чай");
+  await boris.reload();
+  await cartBecomes(boris, "Чай");
+});
+
 // What a person does
 
 async function enter(server: Server, code: string, name: string, head?: Page): Promise<Page> {

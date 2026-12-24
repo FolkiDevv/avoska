@@ -39,6 +39,9 @@ const MANY_UPDATES = 50;
 const NOTHING = { updates: [], lastKey: 0, isOwn: true };
 const OTHER_TAB = Symbol("another tab of the app");
 
+/** A change that one tab of the device tells the others. */
+type TabNews = { family: string; update: Uint8Array };
+
 /** The family of this device: the shared list, its copy on the phone, the sync and the access. */
 export class FamilyClient {
   state: FamilyState = {
@@ -227,23 +230,23 @@ export class FamilyClient {
     });
     const list = new FamilyList(doc);
     this.#copy = { family, list };
-    doc.on("update", (update: Uint8Array, origin: unknown) => this.#keep(update, origin));
+    doc.on("update", (update: Uint8Array, origin: unknown) => this.#keep(family, update, origin));
     if (updates.length > MANY_UPDATES) {
-      void this.#store((storage) => storage.compact(Y.encodeStateAsUpdate(doc), lastKey));
+      void this.#store((storage) => storage.compact(family, Y.encodeStateAsUpdate(doc), lastKey));
     }
     return updates.length > 0 ? list : undefined;
   }
 
-  #keep(update: Uint8Array, origin: unknown) {
+  #keep(family: string, update: Uint8Array, origin: unknown) {
     if (origin === OTHER_TAB) return;
     const own = !this.#link?.isOrigin(origin);
     if (own) {
-      this.#tabs.postMessage(update);
+      this.#tabs.postMessage({ family, update } satisfies TabNews);
       this.#set({ unsent: this.state.unsent + 1 });
     } else if (this.#copy) {
       this.photos.exchange(this.#copy.list);
     }
-    void this.#store((storage) => storage.append(update, this.state.unsent));
+    void this.#store((storage) => storage.append(family, update, this.state.unsent));
   }
 
   async #store(work: (storage: Storage) => Promise<void>) {
@@ -268,7 +271,7 @@ export class FamilyClient {
     const { link } = await import("./link");
     if (attempt !== this.#attempt) return;
     this.#link = link(copy.family, copy.list.doc, {
-      onSynced: () => this.#synced(copy.list),
+      onSynced: () => this.#synced(copy),
       onLost: () => {
         this.#expectLink();
         void this.refresh();
@@ -299,9 +302,9 @@ export class FamilyClient {
     this.#patience = 0;
   }
 
-  #synced(list: FamilyList) {
+  #synced({ family, list }: { family: string; list: FamilyList }) {
     this.#stopWaiting();
-    if (this.state.unsent > 0) void this.#store((storage) => storage.allSent());
+    if (this.state.unsent > 0) void this.#store((storage) => storage.allSent(family));
     this.#set({ online: true, unsent: 0, list });
     this.photos.exchange(list);
     const { session } = this.state;
@@ -311,8 +314,10 @@ export class FamilyClient {
   }
 
   #listen() {
-    this.#tabs.onmessage = ({ data }: MessageEvent<Uint8Array>) => {
-      if (this.#copy) Y.applyUpdate(this.#copy.list.doc, data, OTHER_TAB);
+    this.#tabs.onmessage = ({ data }: MessageEvent<TabNews>) => {
+      // A tab that still holds another family must not mix its changes into this one.
+      const copy = this.#copy;
+      if (copy?.family === data.family) Y.applyUpdate(copy.list.doc, data.update, OTHER_TAB);
     };
     window.addEventListener("offline", () => this.#set({ online: false }));
     window.addEventListener("online", () => this.#return(true));

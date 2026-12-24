@@ -107,7 +107,10 @@ test("a restore that was cut short starts again from the same data", async () =>
   restoreRequested(server.dataDir);
   // As if the power went off before the request was erased, and then the admin asked again.
   writeFileSync(join(server.dataDir, "restore-request"), request);
-  new Database(join(server.dataDir, DATABASE_FILE)).run("UPDATE devices SET state = 'active'");
+  // An open file cannot be deleted on Windows, so the database is closed at once.
+  const database = new Database(join(server.dataDir, DATABASE_FILE));
+  database.run("UPDATE devices SET state = 'active'");
+  database.close();
   backupCommand(server.dataDir, ["restore", today]);
 
   server.start();

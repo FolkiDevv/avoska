@@ -8,6 +8,7 @@ const VALUES = "values";
 type Update = Uint8Array<ArrayBuffer>;
 type Saved = { session: Session | undefined; unsent: number };
 type Loaded = { updates: Update[]; lastKey: number; isOwn: boolean };
+type Stores = { updates: IDBObjectStore; values: IDBObjectStore };
 
 /** The copy of the list on this phone. It has to survive a restart without a network. */
 export class Storage {
@@ -58,19 +59,20 @@ export class Storage {
       : { updates: [], lastKey: 0, isOwn };
   }
 
-  async append(update: Uint8Array, unsent: number) {
-    const { stores, finished } = this.#write();
-    stores.updates.add(update);
-    stores.values.put(unsent, "unsent");
-    await finished;
+  /** Another tab may have moved the device to another family: then the change is not kept. */
+  async append(family: string, update: Uint8Array, unsent: number) {
+    await this.#ofFamily(family, (stores) => {
+      stores.updates.add(update);
+      stores.values.put(unsent, "unsent");
+    });
   }
 
   /** Replaces the changes up to `lastKey` with one. Another tab may have added more after them. */
-  async compact(state: Uint8Array, lastKey: number) {
-    const { stores, finished } = this.#write();
-    stores.updates.delete(IDBKeyRange.upperBound(lastKey));
-    stores.updates.add(state);
-    await finished;
+  async compact(family: string, state: Uint8Array, lastKey: number) {
+    await this.#ofFamily(family, (stores) => {
+      stores.updates.delete(IDBKeyRange.upperBound(lastKey));
+      stores.updates.add(state);
+    });
   }
 
   async saveSession(session: Session) {
@@ -79,16 +81,21 @@ export class Storage {
     await finished;
   }
 
-  async allSent() {
-    const { stores, finished } = this.#write();
-    stores.values.put(0, "unsent");
-    await finished;
+  async allSent(family: string) {
+    await this.#ofFamily(family, (stores) => stores.values.put(0, "unsent"));
   }
 
   async erase() {
     const { stores, finished } = this.#write();
     stores.updates.clear();
     stores.values.clear();
+    await finished;
+  }
+
+  /** Writes only while the stored changes belong to `family`, checked in the same transaction. */
+  async #ofFamily(family: string, work: (stores: Stores) => void) {
+    const { stores, finished } = this.#write();
+    if ((await done(stores.values.get("family"))) === family) work(stores);
     await finished;
   }
 
@@ -101,7 +108,7 @@ export class Storage {
       transaction.oncomplete = () => resolve();
       transaction.onabort = () => reject(transaction.error);
     });
-    const stores = {
+    const stores: Stores = {
       updates: transaction.objectStore(UPDATES),
       values: transaction.objectStore(VALUES),
     };
