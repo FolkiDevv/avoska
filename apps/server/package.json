@@ -3,7 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun --watch src/main.ts",
+    "dev": "DATA_DIR=../../data bun --watch src/main.ts",
     "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@avoska/domain": "workspace:*",
+    "@hocuspocus/server": "4.11.0",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@hocuspocus/provider": "4.11.0"
   }
 }

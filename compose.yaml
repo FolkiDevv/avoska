@@ -1,0 +1,13 @@
+services:
+  avoska:
+    build: .
+    restart: unless-stopped
+    environment:
+      # The address people open, for example https://list.example.com
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+    ports:
+      # Only this machine: HTTPS comes from the reverse proxy in front.
+      - "127.0.0.1:${PORT:-3000}:3000"
+    volumes:
+      - ./data:/data
+    stop_grace_period: 15s
