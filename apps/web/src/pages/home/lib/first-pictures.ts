@@ -6,8 +6,8 @@ import { emojiUrl } from "@/shared/ui/emoji";
 const FIRST_SCREEN = 12;
 
 /**
- * Loads the pictures of the first screen ahead, so it appears whole and not piece by piece. Only of
- * the first screen: each picture costs a slow phone some work before the app can show anything.
+ * Starts loading the pictures of the first screen before it is built, so they are mostly there for
+ * its first frame. Only of the first screen: on a slow phone more of them delayed that frame.
  */
 export async function readyFirstPictures(list: FamilyList, revision: number) {
   const urls = firstRows(list).map(({ product }) => {
