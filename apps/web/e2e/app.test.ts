@@ -18,6 +18,9 @@ const PHONE = {
   reducedMotion: "reduce",
 } as const;
 
+const ANDROID =
+  "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/161.0.0.0 Mobile Safari/537.36";
+
 setDefaultTimeout(60_000);
 
 let browser: Browser;
@@ -337,6 +340,7 @@ test("a newer link opens in the tab that still shows an old code", async () => {
   const code = await server.command("family", "create", "Дом");
   const page = await (await browser.newContext(PHONE)).newPage();
   await page.goto(`${server.url}/#000000`);
+  await stayInBrowser(page);
   await page.getByRole("button", { name: "Войти" }).waitFor();
   await page.goto(`${server.url}/#${code}`);
   await page.getByRole("button", { name: "Войти" }).tap();
@@ -393,7 +397,7 @@ test("the screenshots of the install prompt are pictures that the app does not k
   expect(screenshots.length).toBeGreaterThan(0);
   expect(new Set(screenshots)).toEqual(new Set(["image/jpeg"]));
   expect(kept).toContain("/manifest.webmanifest");
-  expect(kept.filter((path) => path.startsWith("/screenshots/"))).toEqual([]);
+  expect(kept.filter((path) => /^\/(screenshots|install)\//.test(path))).toEqual([]);
 });
 
 test("every picture the manifest names comes in its type and size", async () => {
@@ -428,13 +432,106 @@ test("every picture the manifest names comes in its type and size", async () => 
   }
 });
 
+test("a browser tab installs the app with a button and shows the code to type there", async () => {
+  await using server = await startServer();
+  const page = await (await browser.newContext({ ...PHONE, userAgent: ANDROID })).newPage();
+  await page.goto(`${server.url}/#123456`);
+  await page.getByRole("heading", { name: "Как установить" }).waitFor();
+  const button = page.getByRole("button", { name: "Установить", exact: true });
+  expect(await button.count()).toBe(0);
+  await picturesAreShown(page, 2);
+
+  // What Chrome sends when the app can be installed. The first time the person says no.
+  const offer = (outcome: string) =>
+    page.evaluate((outcome) => {
+      const prompt = async () => ({ outcome });
+      window.dispatchEvent(Object.assign(new Event("beforeinstallprompt"), { prompt }));
+    }, outcome);
+  await offer("dismissed");
+  await button.tap();
+  await button.waitFor({ state: "detached" });
+  await offer("accepted");
+  await button.tap();
+  await page.getByRole("heading", { name: "Готово" }).waitFor();
+  await page.getByText("введите там код 123 456").waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "Войти" }).waitFor();
+});
+
+test("a browser that cannot install the app asks for the one that can", async () => {
+  await using server = await startServer();
+  const iPhone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15";
+  const open = async (userAgent: string, prepare = () => {}) => {
+    const page = await (await browser.newContext({ ...PHONE, userAgent })).newPage();
+    await page.addInitScript(prepare);
+    await page.goto(`${server.url}/#123456`);
+    return page;
+  };
+  const titleOf = (page: Page) => page.getByRole("heading", { level: 1 }).innerText();
+
+  const safari = await open(
+    `${iPhone} (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1`,
+  );
+  expect(await titleOf(safari)).toBe("Установите Авоську");
+  await picturesAreShown(safari, 5);
+
+  const others = await Promise.all([
+    open(`${iPhone} (KHTML, like Gecko) CriOS/161.0.8219.4 Mobile/15E148 Safari/604.1`),
+    open(`${iPhone} (KHTML, like Gecko) Version/27.0 EdgiOS/161.0 Mobile/15E148 Safari/604.1`),
+    // A page inside a messenger.
+    open(`${iPhone} (KHTML, like Gecko) Mobile/15E148`),
+    open(ANDROID.replace("; K)", "; K; wv)")),
+    open("Mozilla/5.0 (Android 17; Mobile; rv:150.0) Gecko/150.0 Firefox/150.0", () => {
+      Reflect.deleteProperty(window, "onbeforeinstallprompt");
+    }),
+  ]);
+  expect(await Promise.all(others.map(titleOf))).toEqual([
+    "Откройте Авоську в Safari",
+    "Откройте Авоську в Safari",
+    "Откройте Авоську в Safari",
+    "Откройте Авоську в Chrome",
+    "Откройте Авоську в Chrome",
+  ]);
+
+  // The link takes the code along.
+  const [chrome] = others;
+  if (!chrome) throw new Error("No page");
+  await chrome.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await chrome.getByRole("button", { name: "Скопировать ссылку" }).tap();
+  await chrome.getByRole("button", { name: "Ссылка скопирована" }).waitFor();
+  expect(await chrome.evaluate(() => navigator.clipboard.readText())).toBe(`${server.url}/#123456`);
+});
+
+test("the offer to install stays away after a refusal and from the installed app", async () => {
+  await using server = await startServer();
+  const page = await (await browser.newContext(PHONE)).newPage();
+  await page.goto(server.url);
+  await stayInBrowser(page);
+  await page.reload();
+  await page.getByRole("button", { name: "Войти" }).waitFor();
+  // There is a way back to it.
+  await page.getByRole("button", { name: "Как установить приложение" }).tap();
+  await page.getByRole("heading", { name: "Установите Авоську" }).waitFor();
+
+  const installed = await (await browser.newContext(PHONE)).newPage();
+  // Headless Chromium has no windows of installed apps.
+  await installed.addInitScript(() => {
+    const ask = window.matchMedia.bind(window);
+    window.matchMedia = (query) =>
+      ask(query === "(display-mode: browser)" ? "(display-mode: standalone)" : query);
+  });
+  await installed.goto(server.url);
+  await installed.getByRole("button", { name: "Войти" }).waitFor();
+  expect(await installed.getByRole("button", { name: /установить/i }).count()).toBe(0);
+});
+
 test("the app opens when its font cannot be loaded", async () => {
   await using server = await startServer();
   const context = await browser.newContext({ ...PHONE, serviceWorkers: "block" });
   await context.route(/\.woff2$/, (route) => route.abort());
   const page = await context.newPage();
   await page.goto(server.url);
-  await page.getByRole("button", { name: "Войти" }).waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "Продолжить в браузере" }).waitFor({ timeout: 5000 });
 });
 
 // What a person does
@@ -443,6 +540,7 @@ async function enter(server: Server, code: string, name: string): Promise<Page> 
   const context = await browser.newContext(PHONE);
   const page = await context.newPage();
   await page.goto(`${server.url}/#${code}`);
+  await stayInBrowser(page);
   await page.getByRole("button", { name: "Войти" }).tap();
   await page.getByLabel("Имя").fill(name);
   await page.getByRole("button", { name: "Готово" }).tap();
@@ -450,6 +548,9 @@ async function enter(server: Server, code: string, name: string): Promise<Page> 
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   return page;
 }
+
+const stayInBrowser = (page: Page) =>
+  page.getByRole("button", { name: "Продолжить в браузере" }).tap();
 
 async function inviteFrom(page: Page): Promise<string> {
   await page.getByRole("button", { name: /^Семья/ }).tap();
@@ -509,6 +610,19 @@ const photoIsShown = (page: Page) =>
     const photo = document.querySelector<HTMLImageElement>(".cart-row .photo");
     return photo?.complete && photo.naturalWidth > 0;
   });
+
+/** The pictures of the steps are here, in the sizes that the page leaves for them. */
+async function picturesAreShown(page: Page, count: number) {
+  await page.waitForFunction((count) => {
+    const pictures = [...document.querySelectorAll<HTMLImageElement>("li img")];
+    const areRight = pictures.every(
+      ({ naturalWidth, naturalHeight, attributes }) =>
+        naturalWidth === Number(attributes.getNamedItem("width")?.value) &&
+        naturalHeight === Number(attributes.getNamedItem("height")?.value),
+    );
+    return pictures.length === count && areRight;
+  }, count);
+}
 
 // The real app and the real server with its commands
 
