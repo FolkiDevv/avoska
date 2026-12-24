@@ -1,5 +1,5 @@
 import { MAX_PERSON } from "@avoska/domain";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { FamilyClient, FamilyState, Notice } from "@/entities/family";
 import { Refused, Unreachable } from "@/shared/api";
 import { bagUrl } from "@/shared/ui/emoji";
@@ -7,7 +7,7 @@ import "./join-page.css";
 
 const NOTICES: Record<Notice, string> = {
   revoked: "Это устройство отключили от семьи. Чтобы вернуться, попросите новый код.",
-  "not-admitted": "Вас не впустили, или приглашение отменили. Попросите новый код.",
+  "invite-over": "Приглашение больше не действует. Попросите новый код.",
   "unknown-device":
     "Сервер не узнал это устройство. Список на нём сохранён, войдите по новому коду.",
 };
@@ -17,11 +17,13 @@ const REASONS: Record<string, string> = {
   "too-many-tries": "Слишком много попыток. Попробуйте через 10 минут.",
   "not-found": "Приглашение больше не действует. Попросите новый код.",
   "no-access": "Приглашение больше не действует. Попросите новый код.",
+  "head-name":
+    "Это имя главы семьи. Свои устройства глава подключает другим кодом: кружки с буквами вверху, затем «Подключить своё устройство».",
 };
 
 type Props = { client: FamilyClient; state: FamilyState };
 
-/** The way into a family: a code, a name and the answer of the head. */
+/** The way into a family: a code and a name. */
 export function JoinPage({ client, state: { session, notice } }: Props) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -42,21 +44,7 @@ export function JoinPage({ client, state: { session, notice } }: Props) {
 
   switch (session?.state) {
     case "active":
-      return <Waiting title="Загружаем список" text="Это займёт несколько секунд." />;
-    case "waiting":
-      return (
-        <Waiting title="Ждём разрешения" text="Попросите главу семьи нажать «Впустить».">
-          <button
-            type="button"
-            className="secondary wide"
-            disabled={busy}
-            onClick={() => void run(() => client.cancelJoin())}
-          >
-            Отменить
-          </button>
-          <Problem text={error} />
-        </Waiting>
-      );
+      return <Loading />;
     case "entered":
       return <NameStep client={client} busy={busy} error={error} run={run} />;
     default:
@@ -258,18 +246,17 @@ function NameStep({
   );
 }
 
-function Waiting({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+function Loading() {
   return (
     <main className="join">
-      <div className="join-body" data-waiting>
+      <div className="join-body" data-loading>
         <span className="join-dots" aria-hidden="true">
           <i />
           <i />
           <i />
         </span>
-        <h1>{title}</h1>
-        <p>{text}</p>
-        {children}
+        <h1>Загружаем список</h1>
+        <p>Это займёт несколько секунд.</p>
       </div>
     </main>
   );

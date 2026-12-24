@@ -16,7 +16,7 @@ export function avatarOf(list: FamilyList, member: string): AvatarProps {
   };
 }
 
-export function Avatar({ name, color, size }: AvatarProps & { size?: "small" | "large" }) {
+export function Avatar({ name, color, size }: AvatarProps & { size?: "small" }) {
   return (
     <span
       className="avatar"

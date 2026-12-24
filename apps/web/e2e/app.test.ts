@@ -38,7 +38,7 @@ afterAll(async () => {
 test("two phones work without a network and then agree", async () => {
   await using server = await startServer();
   const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
-  const misha = await enter(server, await inviteFrom(anna), "Миша", anna);
+  const misha = await enter(server, await inviteFrom(anna), "Миша");
 
   await add(anna, "Соль", "Молоко 2 л");
   await cartBecomes(misha, "Молоко", "Соль");
@@ -123,7 +123,7 @@ test("a shelf longer than its first piece shows every card once, in either order
 test("a photo taken without a network gets to the family, an excluded phone keeps nothing", async () => {
   await using server = await startServer();
   const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
-  const misha = await enter(server, await inviteFrom(anna), "Миша", anna);
+  const misha = await enter(server, await inviteFrom(anna), "Миша");
   await add(anna, "Кофе");
   await cartBecomes(misha, "Кофе");
 
@@ -151,7 +151,7 @@ test("a photo taken without a network gets to the family, an excluded phone keep
 test("a photo asked for before it reached the server shows up when it does", async () => {
   await using server = await startServer();
   const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
-  const misha = await enter(server, await inviteFrom(anna), "Миша", anna);
+  const misha = await enter(server, await inviteFrom(anna), "Миша");
   await add(anna, "Кофе");
   await cartBecomes(misha, "Кофе");
   // A slow network: the answer that there is no photo yet comes after the photo itself.
@@ -375,18 +375,13 @@ test("the app opens when its font cannot be loaded", async () => {
 
 // What a person does
 
-async function enter(server: Server, code: string, name: string, head?: Page): Promise<Page> {
+async function enter(server: Server, code: string, name: string): Promise<Page> {
   const context = await browser.newContext(PHONE);
   const page = await context.newPage();
   await page.goto(`${server.url}/#${code}`);
   await page.getByRole("button", { name: "Войти" }).tap();
   await page.getByLabel("Имя").fill(name);
   await page.getByRole("button", { name: "Готово" }).tap();
-  if (head) {
-    await head.getByRole("button", { name: "Впустить" }).tap();
-    await head.locator(".round[aria-label=Закрыть]").last().tap();
-    await allSheetsClosed(head);
-  }
   await page.getByText("Корзина пуста").waitFor();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   return page;
@@ -395,7 +390,10 @@ async function enter(server: Server, code: string, name: string, head?: Page): P
 async function inviteFrom(page: Page): Promise<string> {
   await page.getByRole("button", { name: /^Семья/ }).tap();
   await page.getByRole("button", { name: "Пригласить" }).tap();
-  return (await page.locator("output").innerText()).replace(/\D/g, "");
+  const code = (await page.locator("output").innerText()).replace(/\D/g, "");
+  await page.locator(".round[aria-label=Закрыть]").last().tap();
+  await allSheetsClosed(page);
+  return code;
 }
 
 async function add(page: Page, ...products: string[]) {

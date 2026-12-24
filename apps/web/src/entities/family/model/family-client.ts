@@ -13,7 +13,7 @@ import { Photos } from "./photos";
 import { Storage } from "./storage";
 
 /** Why the person sees the entrance again. */
-export type Notice = "revoked" | "not-admitted" | "unknown-device";
+export type Notice = "revoked" | "invite-over" | "unknown-device";
 
 export type FamilyState = {
   /** Undefined until the phone has looked into its storage. */
@@ -99,7 +99,7 @@ export class FamilyClient {
     if (!this.state.session) this.#set({ session: { state: "none" } });
   }
 
-  /** Asks the server about the access, people and requests. Without a network nothing changes. */
+  /** Asks the server about the access and people. Without a network nothing changes. */
   async refresh() {
     // An action refreshes everything itself when it is over.
     if (this.#acting > 0) return;
@@ -128,16 +128,10 @@ export class FamilyClient {
     return isClear;
   }
 
-  async cancelJoin() {
-    await this.#act(sessionApi.cancelJoin);
-    this.#set({ notice: undefined });
-  }
-
   // Managing
 
-  invite = () => this.#act(sessionApi.invite);
-  admit = (id: string, member: string | null) => this.#act(() => sessionApi.admit(id, member));
-  refuse = (id: string) => this.#act(() => sessionApi.refuse(id));
+  /** With `own` the code is for one more device of the head. */
+  invite = (own: boolean) => this.#act(() => sessionApi.invite(own));
   revokeDevice = (id: string) => this.#act(() => sessionApi.revokeDevice(id));
   revokeMember = (member: string) => this.#act(() => sessionApi.revokeMember(member));
   setHead = (member: string) => this.#act(() => sessionApi.setHead(member));
@@ -174,7 +168,7 @@ export class FamilyClient {
     if (session.state === "active") await this.#enter(session);
     else await this.#stayOutside(session);
     clearInterval(this.#poll);
-    if (session.state === "entered" || session.state === "waiting") {
+    if (session.state === "entered") {
       this.#poll = window.setInterval(() => {
         if (!document.hidden) void this.refresh();
       }, POLL);
@@ -191,7 +185,7 @@ export class FamilyClient {
     if (this.state.session?.state !== "active") askToKeep();
     this.#set({ session, notice: undefined });
     if (!this.#attempt) void this.#connect();
-    // Codes and requests are short-lived, a start without a network must not show them.
+    // Codes are short-lived, a start without a network must not show them.
     await this.#store((storage) => storage.saveSession({ ...session, requests: [], invite: null }));
   }
 
@@ -214,7 +208,7 @@ export class FamilyClient {
     let { notice } = this.state;
     if (state !== "none") notice = undefined;
     else if (hadList) notice = "unknown-device";
-    else if (before === "waiting" || before === "entered") notice = "not-admitted";
+    else if (before === "entered") notice = "invite-over";
     const session = { state } as const;
     this.#set({ session, list: undefined, notice });
     await this.#store((storage) => storage.saveSession(session));

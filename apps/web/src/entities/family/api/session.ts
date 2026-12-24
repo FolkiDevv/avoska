@@ -16,20 +16,22 @@ export type ActiveSession = {
   /** The name typed while joining. Later it lives in the shared list. */
   name: string;
   devices: FamilyDevice[];
-  requests: { id: string; name: string | null }[];
-  invite: { code: string; expiresAt: number } | null;
+  /** For the head: devices that have entered the code and not given a name yet. */
+  requests: { id: string }[];
+  /** With `own` the code is for one more device of the head. */
+  invite: { code: string; own: boolean; expiresAt: number } | null;
 };
 
 /**
  * What the server knows about this device. `entered`: the code was right, the name comes next.
- * `waiting`: the head has not answered yet. `none`: the server does not know the device.
+ * `none`: the server does not know the device.
  */
-export type Session = { state: "none" | "entered" | "waiting" | "revoked" } | ActiveSession;
+export type Session = { state: "none" | "entered" | "revoked" } | ActiveSession;
 
 /** `version` is the form of the shared data that the server works with. */
 export type SessionReply = Session & { version: number };
 
-const STATES = ["none", "entered", "waiting", "revoked", "active"];
+const STATES = ["none", "entered", "revoked", "active"];
 
 async function ask(method: string, path: string, body?: unknown): Promise<SessionReply> {
   return read(await request(method, path, body));
@@ -39,19 +41,16 @@ function read(value: unknown): SessionReply {
   const reply = value as SessionReply;
   if (!STATES.includes(reply.state)) throw new Unreachable("An answer from somebody else");
   // The clocks of the phone and the server may differ, so the server tells only what is left.
-  const { invite } = value as { invite?: { code: string; expiresIn: number } | null };
+  const { invite } = value as { invite?: { expiresIn: number } | null };
   if (!invite) return reply;
-  const { code, expiresIn } = invite;
-  return { ...reply, invite: { code, expiresAt: Date.now() + expiresIn } } as SessionReply;
+  const { expiresIn, ...rest } = invite;
+  return { ...reply, invite: { ...rest, expiresAt: Date.now() + expiresIn } } as SessionReply;
 }
 
 export const sessionApi = {
   get: () => ask("GET", "/api/session"),
   join: (code: string) => ask("POST", "/api/join", { code }),
-  cancelJoin: () => ask("DELETE", "/api/join"),
-  invite: () => ask("POST", "/api/invite"),
-  admit: (id: string, member: string | null) => ask("POST", `/api/requests/${id}`, { member }),
-  refuse: (id: string) => ask("DELETE", `/api/requests/${id}`),
+  invite: (own: boolean) => ask("POST", own ? "/api/invite/own" : "/api/invite"),
   revokeDevice: (id: string) => ask("DELETE", `/api/devices/${id}`),
   revokeMember: (member: string) => ask("DELETE", `/api/members/${member}`),
   setHead: (member: string) => ask("POST", "/api/head", { member }),

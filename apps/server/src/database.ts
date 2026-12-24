@@ -56,6 +56,12 @@ const MIGRATIONS = [
     PRIMARY KEY (family, id)
   ) STRICT;
   `,
+  `
+  -- A code for one more device of the head who shows it. All other codes are for other people.
+  ALTER TABLE invites ADD COLUMN own INTEGER NOT NULL DEFAULT 0;
+  -- Nobody waits for the head any more. The head has not agreed to these, so they start over.
+  DELETE FROM devices WHERE state = 'waiting';
+  `,
 ];
 
 export function openDatabase(dataDir: string): Database {

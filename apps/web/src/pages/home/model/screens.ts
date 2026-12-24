@@ -12,7 +12,8 @@ export type View =
   /** Without an id it is a new department, and the product that needed it moves there. */
   | { type: "department"; id?: string; product?: string }
   | { type: "family" }
-  | { type: "invite" }
+  /** With `own` the code is for one more device of the head. */
+  | { type: "invite"; own?: boolean }
   | { type: "exclude"; member: string }
   | { type: "disconnect"; device: string }
   | { type: "head" }

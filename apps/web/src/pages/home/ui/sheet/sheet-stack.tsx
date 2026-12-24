@@ -50,7 +50,7 @@ function content(view: View) {
     case "family":
       return <FamilySheet />;
     case "invite":
-      return <InviteSheet />;
+      return <InviteSheet {...view} />;
     case "exclude":
       return <ExcludeSheet {...view} />;
     case "disconnect":

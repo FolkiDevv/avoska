@@ -31,9 +31,10 @@ rule in a config needs the owner's agreement.
 - Offline is a normal state. Every edit works without a network, and edits made offline on two
   phones merge without lost or doubled items.
 - The server enforces family rights; a hidden button protects nothing. Only the head of a family
-  invites, admits and removes members.
-- An invite code is short-lived and works once. Families are created only by the admin's command in
-  the server container, never over the network.
+  invites and removes members.
+- An invite code is short-lived, works once and lets in without a confirmation. A code for other
+  people never lets in as the head: the head has a separate code for own devices. Families are
+  created only by the admin's command in the server container, never over the network.
 - Everything a client sends is untrusted, Yjs updates and photos included.
 - A purchase keeps when the item got into the cart and who put it there, a person or the app. The
   forecast needs both, and they cannot be restored later.

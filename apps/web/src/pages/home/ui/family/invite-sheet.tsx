@@ -1,107 +1,108 @@
-import { normalizeName } from "@avoska/domain";
 import { lazy, type ReactNode, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { explain } from "../../lib/server-errors";
 import { personName } from "../../lib/words";
 import { useHome, useList } from "../../model/home-context";
-import { Avatar } from "../avatar/avatar";
-import { Sheet, useSheet } from "../sheet/sheet";
+import { Sheet } from "../sheet/sheet";
 import "./invite-sheet.css";
 
 const QrCode = lazy(async () => ({ default: (await import("./qr-code")).QrCode }));
 
-type Request = { id: string; name: string | null };
-
-export function InviteSheet() {
+/** Shows a code for another person or, with `own`, for one more device of the head. */
+export function InviteSheet({ own = false }: { own?: boolean }) {
+  const list = useList();
   const { client, screens, session } = useHome();
-  const { close } = useSheet();
   const online = useSyncExternalStore(client.subscribe, () => client.state.online);
-  const [asked, setAsked] = useState(false);
+  const [isReady, setReady] = useState(false);
   const [isBusy, setBusy] = useState(false);
   const [openedAt] = useState(Date.now);
+  /** Devices of the family before the code. The one that is not here has come with it. */
+  const [known, setKnown] = useState(session.devices);
+  const { invite } = session;
   // A code that ran out before is of no use, one that runs out here says so.
-  const invite = session.invite && session.invite.expiresAt > openedAt ? session.invite : null;
-  // A person who has typed the name can be answered. The one who is still typing can wait.
-  const request = session.requests.find(({ name }) => name !== null) ?? session.requests[0];
+  const code = invite?.own === own && invite.expiresAt > openedAt ? invite : null;
+  // The head may have typed the own name after a code for others. The code for own devices helps then.
+  const isJoining = !own && session.requests.length > 0;
+  const joined = session.devices.find(({ id }) => !known.some((device) => device.id === id));
 
-  const run = async (work: () => Promise<void>) => {
+  const renew = async () => {
+    setKnown(session.devices);
     setBusy(true);
     try {
-      await work();
+      await client.invite(own);
     } catch (error) {
       screens.notify(explain(error));
     } finally {
       setBusy(false);
     }
   };
-  const isNeeded = online && !invite && !request && !asked;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `run` differs in every render, one code is enough
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an open sheet asks for a code only once, not after every change
   useEffect(() => {
-    if (!isNeeded) return;
-    setAsked(true);
-    void run(client.invite);
-  }, [isNeeded, client]);
+    if (!online || isReady) return;
+    setReady(true);
+    if (!code && !isJoining) void renew();
+  }, [online, isReady]);
 
+  const label = own ? "Своё устройство" : "Пригласить";
   if (!online) {
     return (
-      <Sheet label="Пригласить">
-        <p>Чтобы пригласить, нужен интернет. Включите его и попробуйте снова.</p>
-      </Sheet>
-    );
-  }
-  if (request?.name != null) {
-    return (
-      <Sheet label="Впустить?">
-        <Admission
-          request={{ ...request, name: request.name }}
-          isBusy={isBusy}
-          onAdmit={(member, name) =>
-            void run(async () => {
-              await client.admit(request.id, member);
-              close();
-              screens.notify(name ? `${name}: теперь в семье` : "Новый участник теперь в семье");
-            })
-          }
-          onRefuse={() =>
-            void run(async () => {
-              await client.refuse(request.id);
-              close();
-            })
-          }
-        />
+      <Sheet label={label}>
+        <p>Чтобы получить код, нужен интернет. Включите его и попробуйте снова.</p>
       </Sheet>
     );
   }
   const newCode = (
-    <button
-      type="button"
-      className="secondary wide"
-      disabled={isBusy}
-      onClick={() => void run(client.invite)}
-    >
+    <button type="button" className="secondary wide" disabled={isBusy} onClick={() => void renew()}>
       Новый код
     </button>
   );
-  if (request) {
+  if (code) {
     return (
-      <Sheet label="Пригласить">
-        <p>Код ввели на новом устройстве. Ждём, пока там напишут имя.</p>
+      <Sheet label={label}>
+        <Code key={code.code} {...code} expired={newCode} />
+      </Sheet>
+    );
+  }
+  if (isJoining) {
+    return (
+      <Sheet label={label}>
+        <p>
+          Код ввели на новом устройстве. Ждём, пока там напишут имя. Новый код отменит этот вход.
+        </p>
         {newCode}
       </Sheet>
     );
   }
+  if (joined) {
+    return (
+      <Sheet label={label}>
+        <p>
+          {joined.member === session.member
+            ? "Готово, устройство подключено."
+            : `Готово, ${personName(list, joined.member)} теперь в семье.`}
+        </p>
+      </Sheet>
+    );
+  }
   return (
-    <Sheet label="Пригласить">
-      {invite && <Code key={invite.code} {...invite} expired={newCode} />}
+    <Sheet label={label}>
+      {isReady && !isBusy && (
+        <>
+          <p>Код больше не действует.</p>
+          {newCode}
+        </>
+      )}
     </Sheet>
   );
 }
 
 function Code({
   code,
+  own,
   expiresAt,
   expired,
 }: {
   code: string;
+  own: boolean;
   expiresAt: number;
   expired: ReactNode;
 }) {
@@ -128,78 +129,19 @@ function Code({
         </Suspense>
       </div>
       <p>
-        Наведите камеру другого телефона. Или откройте там <b>{location.host}</b> и введите код:
+        Наведите камеру {own ? "своего второго устройства" : "другого телефона"}. Или откройте там{" "}
+        <b>{location.host}</b> и введите код:
       </p>
       <output aria-label={`Код ${[...code].join(" ")}`}>
         {code.slice(0, 3)} {code.slice(3)}
       </output>
-      <p className="dim">Сработает один раз. Осталось {left}</p>
+      <p className="dim">
+        {own
+          ? "Никому не давайте этот код: с ним входят под вашим именем и управляют семьёй."
+          : "Кто введёт код, сразу войдёт в семью."}{" "}
+        Сработает один раз. Осталось {left}
+      </p>
       {expired}
-    </div>
-  );
-}
-
-function Admission({
-  request: { name },
-  isBusy,
-  onAdmit,
-  onRefuse,
-}: {
-  request: Request & { name: string };
-  isBusy: boolean;
-  onAdmit: (member: string | null, name: string) => void;
-  onRefuse: () => void;
-}) {
-  const list = useList();
-  const { session } = useHome();
-  const key = normalizeName(name);
-  const twin = key
-    ? [...list.people()].find(([, other]) => normalizeName(other) === key)?.[0]
-    : undefined;
-  return (
-    <div className="admission">
-      <Avatar name={name || "?"} color="var(--leaf)" size="large" />
-      <b>{name ? `${name} хочет войти в семью` : "Новый участник хочет войти в семью"}</b>
-      {twin ? (
-        <p className="dim">
-          Участник с именем {name} уже есть. Это второе устройство или другой человек?
-          {twin === session.family.head && " Второе устройство главы тоже сможет управлять семьёй."}
-        </p>
-      ) : (
-        <p className="dim">Впускайте, только если этот код дали вы.</p>
-      )}
-      {twin ? (
-        <>
-          <button
-            type="button"
-            className="primary wide"
-            disabled={isBusy}
-            onClick={() => onAdmit(twin, personName(list, twin))}
-          >
-            Второе устройство, впустить
-          </button>
-          <button
-            type="button"
-            className="secondary wide"
-            disabled={isBusy}
-            onClick={() => onAdmit(null, name)}
-          >
-            Другой человек, впустить
-          </button>
-        </>
-      ) : (
-        <button
-          type="button"
-          className="primary wide"
-          disabled={isBusy}
-          onClick={() => onAdmit(null, name)}
-        >
-          Впустить
-        </button>
-      )}
-      <button type="button" className="secondary danger wide" disabled={isBusy} onClick={onRefuse}>
-        Не впускать
-      </button>
     </div>
   );
 }
