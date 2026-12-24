@@ -22,8 +22,10 @@ function precache(): Plugin {
       order: "post",
       handler: (_, bundle) => {
         const files: Record<string, string> = {};
-        for (const name of readdirSync(publicDir)) {
-          files[`/${name}`] = checksum(readFileSync(join(publicDir, name)));
+        // Folders hold what the app itself never shows, such as the screenshots of the install prompt.
+        for (const entry of readdirSync(publicDir, { withFileTypes: true })) {
+          if (!entry.isFile()) continue;
+          files[`/${entry.name}`] = checksum(readFileSync(join(publicDir, entry.name)));
         }
         for (const [name, output] of Object.entries(bundle)) {
           if (name === WORKER) continue;
