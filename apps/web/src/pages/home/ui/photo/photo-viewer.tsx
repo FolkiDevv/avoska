@@ -113,7 +113,7 @@ function Photo({ id }: { id: string }) {
       {!isSharp && <img className="photo-blurred" src={photoUrl(id, "small")} alt="" />}
       {failed !== attempt && (
         <img
-          src={photoUrl(id, "full")}
+          src={photoUrl(id, "full", revision)}
           alt=""
           draggable={false}
           hidden={!isSharp}

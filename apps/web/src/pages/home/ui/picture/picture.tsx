@@ -50,7 +50,7 @@ export function PictureContent({
       <img
         key={photo}
         className="photo"
-        src={photoUrl(photo, "small")}
+        src={photoUrl(photo, "small", revision)}
         alt=""
         draggable={false}
         loading={lazy ? "lazy" : "eager"}

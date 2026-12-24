@@ -10,8 +10,14 @@ const LIMIT = 50_000_000;
 const AT_ONCE = 6;
 const TRY_AGAIN = 30_000;
 
-export function photoUrl(id: string, size: PhotoSize): string {
-  return `/api/photos/${id}/${size}`;
+/**
+ * Where a photo lies. A picture passes `Photos.revision`: a browser gives a new picture the answer to
+ * a request for the same address that is still on its way, a late "not yet" included. The service
+ * worker and the server look only at the path.
+ */
+export function photoUrl(id: string, size: PhotoSize, revision?: number): string {
+  const path = `/api/photos/${id}/${size}`;
+  return revision === undefined ? path : `${path}?${revision}`;
 }
 
 /** Photos of products. A small copy of each and big ones for the shop always lie on the phone. */

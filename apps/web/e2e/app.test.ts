@@ -97,6 +97,41 @@ test("a photo taken without a network gets to the family, an excluded phone keep
   });
 });
 
+test("a photo asked for before it reached the server shows up when it does", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  const misha = await enter(server, await inviteFrom(anna), "Миша", anna);
+  await add(anna, "Кофе");
+  await cartBecomes(misha, "Кофе");
+  // A slow network: the answer that there is no photo yet comes after the photo itself.
+  const late: Promise<void>[] = [];
+  await misha.context().route(/\/api\/photos\/\w+\/small(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    if (response.ok()) return route.fulfill({ response });
+    const answer = Bun.sleep(2000).then(() => route.fulfill({ response }));
+    late.push(answer);
+    await answer;
+  });
+  // The list reaches the family before the photo does.
+  await anna.context().route(/\/api\/photos\//, async (route) => {
+    if (route.request().method() === "PUT") await Bun.sleep(1000);
+    await route.continue();
+  });
+
+  await anna.context().setOffline(true);
+  await anna.locator(".cart-row-open").tap();
+  await anna.getByRole("button", { name: "Сменить картинку" }).tap();
+  await anna.locator("input[type=file]").first().setInputFiles(PHOTO);
+  await anna.getByRole("button", { name: "Открыть фото", exact: true }).waitFor();
+  await anna.context().setOffline(false);
+  await photoIsShown(misha);
+
+  // The late answers do not hide it again.
+  await Promise.all(late);
+  await Bun.sleep(500);
+  await photoIsShown(misha);
+});
+
 test("a tab left in another family does not leak its changes into this one", async () => {
   await using server = await startServer();
   const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
