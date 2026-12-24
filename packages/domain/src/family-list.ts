@@ -337,9 +337,17 @@ export class FamilyList {
 
   /** The moments of "Ещё есть" for a product and everything that replaces it. */
   snoozes(product: string): number[] {
-    const all = this.#view("snoozes", () =>
-      Map.groupBy(this.#snoozes.values.values(), (snooze) => this.canonical(snooze.product)),
-    );
+    // Map.groupBy would do, but phones with Safari 17.3 or Chrome 116 do not have it.
+    const all = this.#view("snoozes", () => {
+      const byProduct = new Map<string, Snooze[]>();
+      for (const snooze of this.#snoozes.values.values()) {
+        const id = this.canonical(snooze.product);
+        const same = byProduct.get(id);
+        if (same) same.push(snooze);
+        else byProduct.set(id, [snooze]);
+      }
+      return byProduct;
+    });
     return this.#replaceable(product).flatMap((id) => all.get(id)?.map(({ at }) => at) ?? []);
   }
 

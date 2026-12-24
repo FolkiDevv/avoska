@@ -1,0 +1,22 @@
+.product-picture {
+  position: relative;
+  flex: none;
+  border-radius: 22px;
+
+  & i {
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 5px rgb(29 33 41 / 0.28);
+  }
+  & .line-icon {
+    width: 17px;
+    height: 17px;
+  }
+}

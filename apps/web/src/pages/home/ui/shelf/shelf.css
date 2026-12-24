@@ -1,0 +1,158 @@
+.sorting {
+  display: flex;
+  margin: 2px 16px 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--fog);
+
+  & button {
+    flex: 1;
+    min-height: 40px;
+    border-radius: 12px;
+    color: var(--soft);
+    font-size: 15px;
+    font-weight: 550;
+  }
+  & [aria-pressed="true"] {
+    background: #fff;
+    box-shadow: 0 1px 3px rgb(29 33 41 / 0.14);
+    color: var(--ink);
+  }
+}
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 4px;
+}
+.card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  border-radius: 24px;
+  background: var(--tint);
+  /* Cards out of sight cost nothing until somebody scrolls to them. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 176px;
+
+  & .name {
+    font-size: 15.5px;
+  }
+  & .kind,
+  & .about {
+    font-size: 14px;
+  }
+  & .about {
+    margin-top: 4px;
+  }
+}
+.card-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 12px 12px 13px;
+  border-radius: 24px;
+  text-align: left;
+
+  & :is(.emoji, .photo, .letter) {
+    flex: none;
+    width: 62px;
+    height: 62px;
+    margin-bottom: 9px;
+  }
+  & .photo {
+    border-radius: 18px;
+    object-fit: cover;
+  }
+  & .letter {
+    display: grid;
+    place-items: center;
+    border-radius: 20px;
+    background: rgb(255 255 255 / 0.7);
+    color: var(--soft);
+    font-size: 27px;
+    font-weight: 650;
+  }
+}
+.card-photo {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 62px;
+  height: 62px;
+  border-radius: 18px;
+}
+.card-text {
+  display: block;
+  min-width: 0;
+}
+.card-when {
+  display: block;
+  margin-top: 4px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.card-soon {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 4px 9px;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--sun-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.card-put {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--leaf);
+
+  &:disabled {
+    background: var(--leaf);
+    color: #fff;
+  }
+}
+
+@media (max-width: 839px) {
+  /* The last card of an odd row takes the whole width and lies flat. */
+  .card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    contain-intrinsic-size: auto 118px;
+
+    & .card-open {
+      flex-direction: row;
+      align-items: center;
+      gap: 16px;
+      padding: 12px 60px 12px 14px;
+    }
+    & :is(.emoji, .photo, .letter) {
+      width: 70px;
+      height: 70px;
+      margin: 0;
+    }
+    & .card-photo {
+      top: calc(50% - 35px);
+      left: 14px;
+      width: 70px;
+      height: 70px;
+    }
+  }
+}
+@media (min-width: 840px) {
+  .cards {
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  }
+}

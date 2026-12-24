@@ -1,0 +1,205 @@
+.home {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+.home-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(14px + env(safe-area-inset-top)) 14px 8px 20px;
+
+  & h1 {
+    font-size: 29px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+  }
+}
+.home-people {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 6px;
+  border-radius: 22px;
+
+  & .avatar {
+    box-shadow: 0 0 0 2.5px #fff;
+  }
+  & .avatar + .avatar {
+    margin-left: -9px;
+  }
+}
+.home-panes {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/* Both panes stay laid out, so a tab opens in one frame and keeps its scroll. */
+.pane {
+  position: absolute;
+  inset: 0;
+  padding: 2px 0 88px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.pane-title {
+  display: none;
+}
+.home-tabs {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr 64px 1fr;
+  align-items: center;
+  padding: 6px 14px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: #fff;
+
+  & [aria-pressed] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    height: 56px;
+    border-radius: 18px;
+    color: var(--soft);
+    font-size: 13.5px;
+    font-weight: 550;
+
+    & span {
+      position: relative;
+      display: grid;
+      place-items: center;
+      height: 30px;
+      padding: 0 16px;
+      border-radius: 15px;
+      transition: background 0.15s;
+    }
+  }
+  & [aria-pressed="true"] {
+    color: var(--leaf-ink);
+    font-weight: 650;
+
+    & span {
+      background: var(--leaf-soft);
+    }
+  }
+  & .line-icon {
+    width: 24px;
+    height: 24px;
+  }
+  & em {
+    position: absolute;
+    top: -4px;
+    left: 50%;
+    min-width: 20px;
+    margin-left: 5px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: var(--leaf);
+    color: #fff;
+    font-size: 12px;
+    font-style: normal;
+    font-weight: 650;
+    line-height: 20px;
+    text-align: center;
+  }
+}
+.home-add {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin: auto;
+  border-radius: 22px;
+  background: var(--leaf);
+  box-shadow: 0 4px 14px rgb(18 130 74 / 0.36);
+  color: #fff;
+
+  & .line-icon {
+    width: 28px;
+    height: 28px;
+  }
+  & .home-add-label {
+    display: none;
+  }
+}
+
+@media (max-width: 839px) {
+  .home[data-tab="cart"] [data-pane="shelf"],
+  .home[data-tab="shelf"] [data-pane="cart"] {
+    visibility: hidden;
+  }
+}
+
+/* A wide screen has room for the cart and the shelf at once. */
+@media (min-width: 840px) {
+  .home {
+    max-width: 1240px;
+    margin: 0 auto;
+  }
+  .home-top {
+    justify-content: flex-end;
+
+    & h1 {
+      display: none;
+    }
+  }
+  .home-panes {
+    display: grid;
+    grid-template-columns: minmax(340px, 2fr) 3fr;
+    gap: 12px;
+  }
+  .pane {
+    position: static;
+    min-height: 0;
+    padding-bottom: 32px;
+  }
+  .pane-title {
+    display: block;
+    padding: 8px 20px 10px;
+    font-size: 29px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+  }
+  .home-tabs {
+    position: absolute;
+    top: calc(14px + env(safe-area-inset-top));
+    left: 16px;
+    display: block;
+    padding: 0;
+    border: 0;
+
+    & [aria-pressed] {
+      display: none;
+    }
+  }
+  .home-add {
+    grid-auto-flow: column;
+    gap: 8px;
+    width: auto;
+    height: 46px;
+    padding: 0 20px 0 14px;
+    border-radius: 17px;
+    box-shadow: none;
+    font-weight: 600;
+
+    & .line-icon {
+      width: 22px;
+      height: 22px;
+    }
+    & .home-add-label {
+      display: inline;
+    }
+  }
+  .home > .toast-place {
+    bottom: 28px;
+  }
+}

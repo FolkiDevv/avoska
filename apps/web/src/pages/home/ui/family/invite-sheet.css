@@ -1,0 +1,51 @@
+.invite {
+  text-align: center;
+  text-wrap: balance;
+
+  & output {
+    display: block;
+    margin: 8px 0 4px;
+    font-size: 44px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.15;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  & .dim {
+    font-variant-numeric: tabular-nums;
+  }
+}
+.invite-qr {
+  width: 196px;
+  height: 196px;
+  margin: 0 auto 12px;
+  overflow: hidden;
+  border-radius: 22px;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  fill: var(--ink);
+
+  & svg {
+    display: block;
+  }
+}
+.admission {
+  padding: 6px 0 0;
+  text-align: center;
+
+  & .avatar {
+    margin-bottom: 12px;
+  }
+  & > b {
+    display: block;
+    font-size: 20px;
+    font-weight: 650;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+  & p {
+    margin: 8px 6px;
+    text-wrap: balance;
+  }
+}

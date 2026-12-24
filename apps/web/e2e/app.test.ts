@@ -1,0 +1,277 @@
+// biome-ignore-all lint/style/noRestrictedImports: this code drives a browser from outside
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Browser, chromium, type Page } from "playwright-core";
+import { build } from "vite";
+
+/** What only a browser can prove: the built app opens, works and loses nothing without a network. */
+
+const ROOT = join(import.meta.dir, "../../..");
+const PHOTO = join(ROOT, "apps/web/public/icon-512.png");
+const PHONE = {
+  viewport: { width: 412, height: 860 },
+  hasTouch: true,
+  isMobile: true,
+  locale: "ru-RU",
+  reducedMotion: "reduce",
+} as const;
+
+setDefaultTimeout(60_000);
+
+let browser: Browser;
+let web: string;
+
+beforeAll(async () => {
+  web = mkdtempSync(join(tmpdir(), "avoska-web-"));
+  await buildApp(web);
+  // GitHub's runners have Chrome. Elsewhere: bunx playwright-core install chromium
+  browser = await chromium.launch(process.env["CI"] ? { channel: "chrome" } : {});
+});
+
+afterAll(async () => {
+  await browser.close();
+  rmSync(web, { recursive: true });
+});
+
+test("two phones work without a network and then agree", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  const misha = await enter(server, await inviteFrom(anna), "Миша", anna);
+
+  await add(anna, "Соль", "Молоко 2 л");
+  await cartBecomes(misha, "Молоко", "Соль");
+
+  await anna.context().setOffline(true);
+  await misha.context().setOffline(true);
+  await add(anna, "Сахар", "Хлеб");
+  await add(misha, "сахар 2 уп", "Чай");
+  await buy(anna, "Молоко");
+  await buy(misha, "Молоко");
+  await anna.getByText("изменения отправятся").or(anna.getByText("изменений отправятся")).waitFor();
+
+  // The phone restarts far from the network, and the server is gone too.
+  await server.stop();
+  await anna.reload();
+  await cartBecomes(anna, "Сахар", "Соль", "Хлеб");
+
+  server.start();
+  await anna.context().setOffline(false);
+  await misha.context().setOffline(false);
+  await cartBecomes(anna, "Сахар", "Соль", "Хлеб", "Чай");
+  await cartBecomes(misha, "Сахар", "Соль", "Хлеб", "Чай");
+
+  // Both bought the same line, so it is one purchase.
+  await anna.getByRole("button", { name: "Полка" }).tap();
+  await anna.locator(".card-open", { hasText: "Молоко" }).tap();
+  await anna.getByRole("heading", { name: "Покупки" }).waitFor();
+  expect(await anna.getByRole("button", { name: /^Удалить покупку/ }).count()).toBe(1);
+});
+
+test("a photo taken without a network gets to the family, an excluded phone keeps nothing", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  const misha = await enter(server, await inviteFrom(anna), "Миша", anna);
+  await add(anna, "Кофе");
+  await cartBecomes(misha, "Кофе");
+
+  await anna.context().setOffline(true);
+  await anna.locator(".cart-row-open").tap();
+  await anna.getByRole("button", { name: "Сменить картинку" }).tap();
+  await anna.locator("input[type=file]").first().setInputFiles(PHOTO);
+  await anna.getByRole("button", { name: "Открыть фото", exact: true }).waitFor();
+  await anna.reload();
+  await photoIsShown(anna);
+
+  await anna.context().setOffline(false);
+  await photoIsShown(misha);
+
+  await anna.getByRole("button", { name: /^Семья/ }).tap();
+  await anna.getByRole("button", { name: "Исключить: Миша" }).tap();
+  await anna.getByRole("button", { name: "Исключить", exact: true }).tap();
+  await misha.getByText("Это устройство отключили от семьи").waitFor();
+  await misha.waitForFunction(async () => {
+    const names = await caches.keys();
+    return !names.some((name) => name.startsWith("avoska-photos"));
+  });
+});
+
+test("a tab left in another family does not leak its changes into this one", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  const boris = await enter(server, await server.command("family", "create", "Дача"), "Боря");
+
+  // A tab that has just opened starts its changes anew, so they do not wait for earlier ones.
+  await anna.reload();
+  await anna.getByText("Корзина пуста").waitFor();
+  // What a tab of the family "Дом" tells the other tabs of its device.
+  await anna.evaluate(() => {
+    const said: unknown[] = [];
+    Object.assign(window, { said });
+    new BroadcastChannel("avoska").onmessage = ({ data }) => said.push(data);
+  });
+  await add(anna, "Кофе");
+  const said = await anna.evaluate(() =>
+    JSON.stringify((window as unknown as { said: unknown[] }).said, (_, value) =>
+      value instanceof Uint8Array ? { bytes: [...value] } : value,
+    ),
+  );
+  expect(said).toContain("bytes");
+
+  // The same words reach a tab that is already in "Дача".
+  await boris.evaluate((said) => {
+    const tabs = new BroadcastChannel("avoska");
+    const messages = JSON.parse(said, (_, value) =>
+      value?.bytes ? new Uint8Array(value.bytes) : value,
+    );
+    for (const message of messages) tabs.postMessage(message);
+  }, said);
+  await add(boris, "Чай");
+  await cartBecomes(boris, "Чай");
+  await boris.reload();
+  await cartBecomes(boris, "Чай");
+});
+
+test("a newer link opens in the tab that still shows an old code", async () => {
+  await using server = await startServer();
+  const code = await server.command("family", "create", "Дом");
+  const page = await (await browser.newContext(PHONE)).newPage();
+  await page.goto(`${server.url}/#000000`);
+  await page.getByRole("button", { name: "Войти" }).waitFor();
+  await page.goto(`${server.url}/#${code}`);
+  await page.getByRole("button", { name: "Войти" }).tap();
+  await page.getByLabel("Имя").waitFor();
+});
+
+test("the app opens when its font cannot be loaded", async () => {
+  await using server = await startServer();
+  const context = await browser.newContext({ ...PHONE, serviceWorkers: "block" });
+  await context.route(/\.woff2$/, (route) => route.abort());
+  const page = await context.newPage();
+  await page.goto(server.url);
+  await page.getByRole("button", { name: "Войти" }).waitFor({ timeout: 5000 });
+});
+
+// What a person does
+
+async function enter(server: Server, code: string, name: string, head?: Page): Promise<Page> {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  await page.goto(`${server.url}/#${code}`);
+  await page.getByRole("button", { name: "Войти" }).tap();
+  await page.getByLabel("Имя").fill(name);
+  await page.getByRole("button", { name: "Готово" }).tap();
+  if (head) {
+    await head.getByRole("button", { name: "Впустить" }).tap();
+    await head.locator(".round[aria-label=Закрыть]").last().tap();
+    await head.locator("dialog").waitFor({ state: "detached" });
+  }
+  await page.getByText("Корзина пуста").waitFor();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  return page;
+}
+
+async function inviteFrom(page: Page): Promise<string> {
+  await page.getByRole("button", { name: /^Семья/ }).tap();
+  await page.getByRole("button", { name: "Пригласить" }).tap();
+  return (await page.locator("output").innerText()).replace(/\D/g, "");
+}
+
+async function add(page: Page, ...products: string[]) {
+  await page.getByRole("button", { name: "Добавить в Корзину", exact: true }).tap();
+  const field = page.getByRole("textbox", { name: "Что купить" });
+  for (const product of products) {
+    await field.fill(product);
+    await field.press("Enter");
+  }
+  await page.getByRole("button", { name: "Готово" }).tap();
+  await page.locator("dialog").waitFor({ state: "detached" });
+}
+
+const buy = (page: Page, product: string) => page.getByLabel(`Куплено: ${product}`).tap();
+
+async function cartBecomes(page: Page, ...products: string[]) {
+  const names = page.locator('[data-pane="cart"] .cart-row:not([data-leaving]) .name');
+  const expected = products.sort().join();
+  const deadline = Date.now() + 15_000;
+  let found = "";
+  while (Date.now() < deadline) {
+    found = (await names.allTextContents()).sort().join();
+    if (found === expected) return;
+    await Bun.sleep(50);
+  }
+  expect(found).toBe(expected);
+}
+
+const photoIsShown = (page: Page) =>
+  page.waitForFunction(() => {
+    const photo = document.querySelector<HTMLImageElement>(".cart-row .photo");
+    return photo?.complete && photo.naturalWidth > 0;
+  });
+
+// The real app and the real server with its commands
+
+async function buildApp(outDir: string) {
+  const { NODE_ENV } = process.env;
+  // A test build would have no service worker.
+  process.env.NODE_ENV = "production";
+  try {
+    const root = join(ROOT, "apps/web");
+    await build({ root, logLevel: "error", build: { outDir, emptyOutDir: true } });
+  } finally {
+    process.env.NODE_ENV = NODE_ENV ?? "test";
+  }
+}
+
+type Server = Awaited<ReturnType<typeof startServer>>;
+
+async function startServer() {
+  const dir = mkdtempSync(join(tmpdir(), "avoska-e2e-"));
+  const probe = Bun.serve({ port: 0, fetch: () => new Response() });
+  const { port } = probe;
+  await probe.stop();
+  const url = `http://localhost:${port}`;
+  const env = {
+    ...process.env,
+    PORT: String(port),
+    DATA_DIR: dir,
+    WEB_DIR: web,
+    PUBLIC_URL: url,
+  };
+  const spawn = () =>
+    Bun.spawn(["bun", "apps/server/src/main.ts"], { cwd: ROOT, env, stdout: "ignore" });
+  let process_ = spawn();
+  const server = {
+    url,
+    start: () => {
+      process_ = spawn();
+    },
+    stop: async () => {
+      process_.kill();
+      await process_.exited;
+    },
+    /** Runs a command of the admin and returns the code that it shows. */
+    command: async (...args: string[]) => {
+      const command = ["bun", "apps/server/src/cli.ts", ...args];
+      const output = await new Response(Bun.spawn(command, { cwd: ROOT, env }).stdout).text();
+      return output.match(/\d{3} \d{3}/)?.[0].replace(" ", "") ?? "";
+    },
+    [Symbol.asyncDispose]: async () => {
+      for (const context of browser.contexts()) await context.close();
+      await server.stop();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+  for (let i = 0; i < 100; i++) {
+    if (
+      await fetch(`${url}/health`).then(
+        ({ ok }) => ok,
+        () => false,
+      )
+    )
+      return server;
+    await Bun.sleep(50);
+  }
+  throw new Error("The server did not start");
+}

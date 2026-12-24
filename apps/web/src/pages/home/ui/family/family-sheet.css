@@ -1,0 +1,42 @@
+.members {
+  & li {
+    padding: 4px 0;
+  }
+  & small {
+    display: block;
+    color: var(--soft);
+    font-size: 14px;
+    font-weight: 450;
+  }
+}
+.device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding-left: 48px;
+  font-size: 15px;
+
+  & > span {
+    flex: 1;
+  }
+}
+.member {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 600;
+
+  & > span:not(.avatar) {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+}
+.heir {
+  justify-content: flex-start;
+  padding: 0 14px;
+}
