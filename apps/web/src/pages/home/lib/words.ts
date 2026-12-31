@@ -24,6 +24,23 @@ export function dateOf(time: number): string {
   return dayAndMonth.format(time);
 }
 
+/** Only a phone without a network needs these, so the start of the app does not prepare them. */
+function clock(time: number): string {
+  return new Date(time).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** «14:05», or «30.12» when it was not today. */
+export function shortMoment(time: number, now: number): string {
+  if (daysBetween(time, now) <= 0) return clock(time);
+  return new Date(time).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+}
+
+/** «вчера в 14:05», «30 декабря в 14:05». */
+export function momentOf(time: number, now: number): string {
+  const day = daysBetween(time, now) > 1 ? dateOf(time) : ago(time, now);
+  return `${day} в ${clock(time)}`;
+}
+
 export const UNIT_NAMES: Record<Unit, string> = {
   pc: "шт",
   pack: "уп",

@@ -2,11 +2,11 @@ import type { Session } from "../api/session";
 
 /** Changes of the list lie one by one, and a start of the app joins them when there are many. */
 const UPDATES = "updates";
-/** Single values: the session, the family of the changes and how many of them were not sent. */
+/** Single values: the session, the family of the changes, how many were not sent, the last sync. */
 const VALUES = "values";
 
 type Update = Uint8Array<ArrayBuffer>;
-type Saved = { session: Session | undefined; unsent: number };
+type Saved = { session: Session | undefined; unsent: number; syncedAt: number | undefined };
 type Loaded = { updates: Update[]; lastKey: number; isOwn: boolean };
 type Stores = { updates: IDBObjectStore; values: IDBObjectStore };
 
@@ -32,11 +32,12 @@ export class Storage {
 
   async load(): Promise<Saved> {
     const values = this.#db.transaction(VALUES).objectStore(VALUES);
-    const [session, unsent] = await Promise.all([
+    const [session, unsent, syncedAt] = await Promise.all([
       done(values.get("session")),
       done(values.get("unsent")),
+      done(values.get("syncedAt")),
     ]);
-    return { session, unsent: unsent ?? 0 };
+    return { session, unsent: unsent ?? 0, syncedAt };
   }
 
   /** Changes of this family. What is left of another family goes away. */
@@ -52,6 +53,7 @@ export class Storage {
       stores.updates.clear();
       stores.values.put(family, "family");
       stores.values.put(0, "unsent");
+      stores.values.delete("syncedAt");
     }
     await finished;
     return isOwn
@@ -81,8 +83,12 @@ export class Storage {
     await finished;
   }
 
-  async allSent(family: string) {
-    await this.#ofFamily(family, (stores) => stores.values.put(0, "unsent"));
+  /** The list was the same as on the server at this time, but for the changes that are not sent. */
+  async saveSynced(family: string, syncedAt: number, unsent: number) {
+    await this.#ofFamily(family, (stores) => {
+      stores.values.put(syncedAt, "syncedAt");
+      stores.values.put(unsent, "unsent");
+    });
   }
 
   async erase() {

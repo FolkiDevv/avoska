@@ -24,6 +24,8 @@ export function photoUrl(id: string, size: PhotoSize, revision?: number): string
 export class Photos {
   /** Grows when photos that were missing may have appeared, so pictures try to load again. */
   revision = 0;
+  /** How many photos the server has not got yet. */
+  unsent = 0;
   readonly #listeners = new Set<() => void>();
   readonly #stored = new Set<string>();
   #working: Promise<void> | undefined;
@@ -43,13 +45,25 @@ export class Photos {
     const cache = await caches.open(UNSENT);
     await cache.put(photoUrl(id, "full"), answer(copies.full));
     await cache.put(photoUrl(id, "small"), answer(copies.small));
+    await this.count();
     return id;
   }
 
   /** Others may have sent a photo that was not on the server a moment ago. */
   renew() {
     this.revision += 1;
-    for (const listener of this.#listeners) listener();
+    this.#tell();
+  }
+
+  /** Looks how many photos wait on the phone: those of the last start too. */
+  async count() {
+    // Opening a cache creates it, and an excluded phone keeps nothing.
+    const keys = (await caches.has(UNSENT)) ? await (await caches.open(UNSENT)).keys() : [];
+    // A photo is two copies: /api/photos/<id>/<size>.
+    const unsent = new Set(keys.map(({ url }) => url.split("/").at(-2))).size;
+    if (unsent === this.unsent) return;
+    this.unsent = unsent;
+    this.#tell();
   }
 
   /** Sends new photos, loads the ones that will be needed without a network, drops the old ones. */
@@ -69,6 +83,11 @@ export class Photos {
     this.#ending = new AbortController();
     this.#stored.clear();
     await Promise.all([caches.delete(KEPT), caches.delete(UNSENT)]);
+    await this.count();
+  }
+
+  #tell() {
+    for (const listener of this.#listeners) listener();
   }
 
   async #work() {
@@ -106,6 +125,7 @@ export class Photos {
       await kept.put(pathname, answer(blob));
       this.#stored.add(pathname);
       await unsent.delete(pathname);
+      await this.count();
     }
   }
 

@@ -62,7 +62,7 @@ test("two phones work without a network and then agree", async () => {
   await add(misha, "сахар 2 уп", "Чай");
   await buy(anna, "Молоко");
   await buy(misha, "Молоко");
-  await anna.getByText("изменения отправятся").or(anna.getByText("изменений отправятся")).waitFor();
+  await anna.getByText(/Нет связи · в очереди \d/).waitFor();
 
   // The phone restarts far from the network, and the server is gone too.
   await server.stop();
@@ -159,6 +159,47 @@ test("a photo taken without a network gets to the family, an excluded phone keep
     const names = await caches.keys();
     return !names.some((name) => name.startsWith("avoska-photos"));
   });
+});
+
+test("the line under the title tells how fresh the list is and what waits for the network", async () => {
+  await using server = await startServer();
+  const anna = await enter(server, await server.command("family", "create", "Дом"), "Аня");
+  const status = (text: string | RegExp) => anna.locator(".sync", { hasText: text }).waitFor();
+  const clock = /^Нет связи · список на \d\d:\d\d$/;
+  await status("Всё обновлено");
+
+  await server.stop();
+  await status("Обновляю список…");
+  await status(clock);
+  // The time outlives a restart of the app.
+  await anna.reload();
+  await status(clock);
+
+  await add(anna, "Кофе");
+  await status("Нет связи · в очереди 1");
+  await anna.locator(".cart-row-open").tap();
+  await anna.getByRole("button", { name: "Сменить картинку" }).tap();
+  await anna.locator("input[type=file]").first().setInputFiles(PHOTO);
+  await anna.getByRole("button", { name: "Открыть фото", exact: true }).waitFor();
+  await anna.locator(".round[aria-label=Закрыть]").last().tap();
+  await allSheetsClosed(anna);
+  await status("Нет связи · в очереди 3");
+  await anna.reload();
+  await status("Нет связи · в очереди 3");
+  await anna.locator(".sync").tap();
+  await anna.getByRole("heading", { name: "Сервер не отвечает" }).waitFor();
+  await anna.getByText("2 изменения, 1\u00a0фото").waitFor();
+  await anna.getByText(/^сегодня в \d\d:\d\d$/).waitFor();
+
+  // The photo takes its time, and the status does not call the work done before it is.
+  await anna.context().route(/\/api\/photos\//, async (route) => {
+    if (route.request().method() === "PUT") await Bun.sleep(1000);
+    await route.continue();
+  });
+  await server.start();
+  await status("Отправляю фото…");
+  await status("Всё обновлено");
+  await anna.getByText("ничего").waitFor();
 });
 
 test("a photo asked for before it reached the server shows up when it does", async () => {
