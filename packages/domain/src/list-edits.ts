@@ -56,8 +56,13 @@ export function interpret(list: FamilyList, text: string): Draft | undefined {
   const product = list.find(entry.name);
   const name = product ? list.name(product) : splitName(entry.name, list.productNames());
   const base = nameKey(name.name);
-  const sibling = product ?? list.products().find((id) => nameKey(list.name(id).name) === base);
-  const usual = usualQuantity(recognize(name.name, name.kind));
+  const recognized = recognize(name.name, name.kind);
+  // Pickled cucumbers come in jars and fresh ones do not: another department tells them apart.
+  const isSibling = (id: string) =>
+    nameKey(list.name(id).name) === base &&
+    list.recognized(id).department === recognized.department;
+  const sibling = product ?? list.products().find(isSibling);
+  const usual = usualQuantity(recognized);
   const known = product && (list.inCart(product) ?? list.lastPurchase(product));
   const unit =
     entry.unit ??

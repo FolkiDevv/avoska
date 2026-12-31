@@ -34,11 +34,12 @@ candle|home|свеч
 fork_and_knife|home|посуд
 light_bulb|home|лампоч
 canned_fish|dry|шпрот сардин сайр кильк печень+треск ${CANNED}+рыб/тунец/тунц/лосос/горбуш/скумбр
-squash_caviar|dry|кабачков/баклажан/овощ+икр
+squash_caviar|dry|кабачков/баклажан/овощ/гриб/свекол/морков+икр
 red_caviar|fish|икр
 pickled_cucumbers|dry|корнишон соленья соления ${PICKLED}+огур
 pickled_tomatoes|dry|${PICKLED}+помидор/томаты/томатов
 pickled_mushrooms|dry|${PICKLED}+гриб/шампин/опят/маслят/грузд
+leafy_green|veg|пекин/морск/цветн/брюссел+капуст
 sauerkraut|dry|${PICKLED}+капуст
 canned_corn|dry|${CANNED}+кукуруз
 canned_beans|dry|${CANNED}/томатн+фасол
@@ -78,7 +79,7 @@ beer_mug|drink|пиво
 egg|milk|яйц яиц
 cheese_wedge|milk|сыр+колбасн
 minced_meat|meat|фарш
-smoked_sausage|meat|салями сервелат краковск копчен/сырокопчен/полукопчен/сыровял/варенокопчен+колбас
+smoked_sausage|meat|салями сервелат краковск копчен/сырокопчен/полукопчен/сыровял/варенокопчен/салями/сервелат/краковск+колбас
 boiled_sausage|meat|колбас докторск
 frankfurters|meat|сосис сардел шпикач
 ham|meat|ветчин буженин карбонад
@@ -94,7 +95,7 @@ canned_peas|dry|горошек ${CANNED}+горох
 canned_food|dry|консерв томатн
 sunflower_oil|dry|подсолн растит+масл
 olive|dry|оливк маслин
-glass_of_milk|milk|молок кефир сливки ряженк
+glass_of_milk|milk|молок кефир сливки сливок ряженк
 cottage_cheese|milk|творог
 sour_cream|milk|сметан
 bowl_with_spoon|milk|йогурт
@@ -134,7 +135,7 @@ carrot|veg|морков
 onion|veg|лук
 garlic|veg|чеснок
 broccoli|veg|броккол
-leafy_green|veg|салат шпинат рукол пекин/морск/цветн/брюссел+капуст
+leafy_green|veg|салат шпинат рукол
 cabbage|veg|капуст
 beetroot|veg|свекл свекол
 zucchini|veg|кабач цукин
@@ -157,7 +158,7 @@ tangerine|veg|мандарин апельсин
 lemon|veg|лимон
 strawberry|veg|клубник
 raspberry|veg|малин
-plum|veg|слива сливы сливу сливов
+plum|veg|слив
 watermelon|veg|арбуз
 peach|veg|персик абрикос нектарин
 cherries|veg|вишн череш
@@ -180,6 +181,8 @@ wrapped_gift|other|подар`
   });
 
 const FROZEN = "заморож";
+/** "Блины с икрой" are pancakes: a filling only helps, like the kind does. */
+const FILLING = /\sсо?\s.*/i;
 
 type Found = Recognized & { frozen?: boolean };
 
@@ -220,8 +223,9 @@ function hasWord(words: readonly string[], stems: readonly string[]): boolean {
 
 /** Guesses the icon and the department. The name decides, the brand or kind only helps. */
 export function recognize(name: string, kind = ""): Recognized {
-  const byName = lookUp(name, kind);
-  const byAll = kind ? lookUp(`${name} ${kind}`) : byName;
+  const all = `${name} ${kind}`;
+  const byName = lookUp(name.replace(FILLING, ""), all);
+  const byAll = lookUp(all);
   const icon = byName.icon ?? byAll.icon;
   // "Клубника замороженная" lies in the freezer, "сыр для пиццы" does not.
   const department = byAll.frozen ? "ice" : (byName.department ?? byAll.department);
