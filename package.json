@@ -18,7 +18,7 @@
     "check": "bun run --parallel --no-exit-on-error lint structure typecheck test build"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "@feature-sliced/steiger-plugin": "0.9.0",
     "@types/bun": "1.5.0",
     "steiger": "0.11.0",
