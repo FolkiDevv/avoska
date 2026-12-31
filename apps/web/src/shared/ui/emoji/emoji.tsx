@@ -1,4 +1,4 @@
-/** Fluent Emoji by Microsoft, MIT licence. */
+/** Fluent Emoji by Microsoft, MIT licence, and food drawn for Авоська in the same style. */
 const files = import.meta.glob<string>("./icons/*.webp", {
   eager: true,
   query: "?url",

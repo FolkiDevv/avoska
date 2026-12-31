@@ -167,6 +167,13 @@ describe("cart", () => {
     expect(cart(a)).toEqual(["Сыр 300 g"]);
   });
 
+  test("fresh cucumbers do not take the unit of the pickled ones", () => {
+    const { a } = family();
+    add(a, "огурцы солёные");
+    add(a, "огурцы");
+    expect(cart(a).sort()).toEqual(["Огурцы 1 kg", "Огурцы солёные 1 pack"]);
+  });
+
   test("removing and buying can be undone", () => {
     const { a } = family();
     add(a, "лимоны 3");
