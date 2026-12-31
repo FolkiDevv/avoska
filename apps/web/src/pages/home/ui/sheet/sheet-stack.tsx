@@ -12,6 +12,7 @@ import { PhotoViewer } from "../photo/photo-viewer";
 import { LookSheet } from "../product/look-sheet";
 import { NameSheet } from "../product/name-sheet";
 import { ProductSheet } from "../product/product-sheet";
+import { SyncSheet } from "../sync/sync-sheet";
 import { SheetContext } from "./sheet";
 
 /** All open sheets, one over another. The lower ones keep their state and their scroll. */
@@ -59,5 +60,7 @@ function content(view: View) {
       return <HeadSheet />;
     case "leave":
       return <LeaveSheet />;
+    case "sync":
+      return <SyncSheet />;
   }
 }

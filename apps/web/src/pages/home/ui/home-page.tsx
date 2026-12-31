@@ -11,6 +11,7 @@ import { Cart } from "./cart/cart";
 import { Notes } from "./notes/notes";
 import { SheetStack } from "./sheet/sheet-stack";
 import { Shelf } from "./shelf/shelf";
+import { SyncStatus } from "./sync/sync-status";
 import { Toast } from "./toast/toast";
 import "./home-page.css";
 
@@ -49,7 +50,10 @@ export function HomePage({ client, list, session }: Props) {
     <HomeContext value={home}>
       <div className="home" data-tab={tab}>
         <header className="home-top">
-          <h1>{TITLES[tab]}</h1>
+          <div>
+            <h1>{TITLES[tab]}</h1>
+            <SyncStatus />
+          </div>
           <People />
         </header>
         <Notes />

@@ -15,12 +15,19 @@ import { Storage } from "./storage";
 /** Why the person sees the entrance again. */
 export type Notice = "revoked" | "invite-over" | "unknown-device";
 
+/** "lost" comes after a while: until then a phone without an answer is still "connecting". */
+export type Connection = "connecting" | "synced" | "lost";
+
 export type FamilyState = {
   /** Undefined until the phone has looked into its storage. */
   session: Session | undefined;
   /** Undefined until there is something to show: a copy on the phone or the first sync. */
   list: FamilyList | undefined;
   online: boolean;
+  /** Tells about a new try at once, while `online` waits for its success. */
+  connection: Connection;
+  /** The last time when the list was surely the same as on the server. */
+  syncedAt: number | undefined;
   /** Changes that the server has not got yet. */
   unsent: number;
   notice: Notice | undefined;
@@ -48,6 +55,8 @@ export class FamilyClient {
     session: undefined,
     list: undefined,
     online: true,
+    connection: "connecting",
+    syncedAt: undefined,
     unsent: 0,
     notice: undefined,
     outdated: false,
@@ -69,7 +78,7 @@ export class FamilyClient {
   #acting = 0;
   #patience = 0;
   #poll = 0;
-  #hiddenAt = 0;
+  #hiddenAt = Date.now();
 
   subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
@@ -80,10 +89,10 @@ export class FamilyClient {
   async start() {
     try {
       this.#storage = await Storage.open();
-      const { session, unsent } = await this.#storage.load();
+      const { session, unsent, syncedAt } = await this.#storage.load();
       if (session?.state === "active") {
         const list = await this.#open(session.family.id);
-        this.#set({ list, unsent: list ? unsent : 0 });
+        this.#set({ list, ...(list && { unsent, syncedAt }) });
         askToKeep();
         void this.#connect();
       }
@@ -93,6 +102,7 @@ export class FamilyClient {
       this.#set({ stored: false });
     }
     this.#listen();
+    this.photos.count().catch(console.error);
     const asked = this.refresh();
     if (this.state.session) return;
     await asked;
@@ -180,7 +190,7 @@ export class FamilyClient {
       // Another tab may have moved this device to another family.
       this.#unlink();
       const list = await this.#open(session.family.id);
-      this.#set({ list, unsent: list ? this.state.unsent : 0 });
+      this.#set({ list, unsent: list ? this.state.unsent : 0, syncedAt: undefined });
     }
     if (this.state.session?.state !== "active") askToKeep();
     this.#set({ session, notice: undefined });
@@ -201,6 +211,7 @@ export class FamilyClient {
         session: { state: "none" },
         list: undefined,
         unsent: 0,
+        syncedAt: undefined,
         ...(hadList && { notice: "revoked" }),
       });
       return;
@@ -260,6 +271,7 @@ export class FamilyClient {
     if (!copy) return;
     const attempt = Symbol("attempt");
     this.#attempt = attempt;
+    this.#set({ connection: "connecting" });
     this.#expectLink();
     // The list opens first, the code for the network comes after it.
     const { link } = await import("./link");
@@ -279,6 +291,7 @@ export class FamilyClient {
   }
 
   #unlink() {
+    this.#outOfSync();
     this.#attempt = undefined;
     this.#stopWaiting();
     this.#link?.close();
@@ -287,8 +300,39 @@ export class FamilyClient {
 
   /** Tells about a break when it lasts. Every failed try to connect calls it again. */
   #expectLink() {
-    if (!navigator.onLine) this.#set({ online: false });
-    else this.#patience ||= window.setTimeout(() => this.#set({ online: false }), PATIENCE);
+    this.#outOfSync();
+    if (!navigator.onLine) this.#lose();
+    else this.#patience ||= window.setTimeout(() => this.#lose(), PATIENCE);
+  }
+
+  #lose() {
+    this.#outOfSync();
+    this.#set({ online: false, connection: "lost" });
+  }
+
+  /**
+   * From now on others may change the list without this phone. One that slept learns about it only
+   * when it wakes up, so its list is as old as the sleep is long.
+   */
+  #outOfSync(slept = document.hidden) {
+    if (this.state.connection !== "synced") return;
+    this.#set({ connection: "connecting", ...(!slept && { syncedAt: Date.now() }) });
+    this.#keepSyncedAt();
+  }
+
+  /** The system may close a hidden app without a word. */
+  #hide() {
+    this.#hiddenAt = Date.now();
+    if (this.state.connection !== "synced") return;
+    this.#set({ syncedAt: this.#hiddenAt });
+    this.#keepSyncedAt();
+  }
+
+  #keepSyncedAt() {
+    const { syncedAt, unsent } = this.state;
+    const family = this.#copy?.family;
+    if (!family || !syncedAt) return;
+    void this.#store((storage) => storage.saveSynced(family, syncedAt, unsent));
   }
 
   #stopWaiting() {
@@ -296,10 +340,11 @@ export class FamilyClient {
     this.#patience = 0;
   }
 
-  #synced({ family, list }: { family: string; list: FamilyList }) {
+  #synced({ list }: { list: FamilyList }) {
     this.#stopWaiting();
-    if (this.state.unsent > 0) void this.#store((storage) => storage.allSent(family));
-    this.#set({ online: true, unsent: 0, list });
+    const isNews = this.state.unsent > 0 || this.state.connection !== "synced";
+    this.#set({ online: true, connection: "synced", syncedAt: Date.now(), unsent: 0, list });
+    if (isNews) this.#keepSyncedAt();
     this.photos.exchange(list);
     const { session } = this.state;
     if (session?.state !== "active" || list.person(session.member) !== undefined) return;
@@ -313,11 +358,16 @@ export class FamilyClient {
       const copy = this.#copy;
       if (copy?.family === data.family) Y.applyUpdate(copy.list.doc, data.update, OTHER_TAB);
     };
-    window.addEventListener("offline", () => this.#set({ online: false }));
+    window.addEventListener("offline", () => this.#lose());
     window.addEventListener("online", () => this.#return(true));
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) this.#hiddenAt = Date.now();
-      else this.#return(Date.now() - this.#hiddenAt > STALE || !this.state.online);
+      if (document.hidden) {
+        this.#hide();
+        return;
+      }
+      const slept = Date.now() - this.#hiddenAt > STALE;
+      if (slept) this.#outOfSync(true);
+      this.#return(slept || !this.state.online);
     });
   }
 

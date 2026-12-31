@@ -17,7 +17,8 @@ export type View =
   | { type: "exclude"; member: string }
   | { type: "disconnect"; device: string }
   | { type: "head" }
-  | { type: "leave" };
+  | { type: "leave" }
+  | { type: "sync" };
 
 export type OpenSheet = { id: number; view: View; closing: boolean };
 export type Toast = { id: number; text: string; undo?: () => void };
